@@ -1,0 +1,11 @@
+{
+  "id": "statistics",
+  "name": "文稿统计",
+  "version": "1.0.0",
+  "api": "^0.1",
+  "permissions": ["workspace.text.read", "workspace.text.changed", "workspace.result.write"],
+  "contributes": [
+    {"id":"summary","point":"panel","entry":"src/summary.luau"},
+    {"id":"reading","point":"footer","entry":"src/reading.luau"}
+  ]
+}

@@ -63,6 +63,17 @@ impl Bundle {
     pub fn entry(&self) -> &str {
         &self.entry
     }
+    /// Select another entry without copying a plugin's shared source files.
+    pub fn with_entry(&self, entry: &str) -> Result<Self> {
+        if !self.files.contains_key(entry) {
+            return Err(Error::new(format!("missing entry: {entry}")));
+        }
+        Ok(Self {
+            entry: entry.into(),
+            ..self.clone()
+        })
+    }
+
     pub fn files(&self) -> &BTreeMap<String, String> {
         &self.files
     }

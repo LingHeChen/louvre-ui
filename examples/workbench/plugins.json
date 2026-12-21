@@ -1,0 +1,10 @@
+{
+  "statistics": {
+    "enabled": true,
+    "grants": ["workspace.text.read", "workspace.text.changed", "workspace.result.write"]
+  },
+  "goal": {
+    "enabled": true,
+    "grants": ["workspace.result.read", "workspace.result.changed"]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "entry": "src/main.luau",
+  "extensions": {
+    "panel": "panels",
+    "footer": "readout"
+  }
+}

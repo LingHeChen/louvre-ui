@@ -1,5 +1,5 @@
 use super::{Project, Result};
-use luau_ui::{Error, Runtime};
+use luau_ui::Error;
 use luau_ui_gpui::Desktop;
 use std::{path::PathBuf, time::Duration};
 
@@ -19,7 +19,8 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
         Ok(app) => app,
         Err(error) => {
             handle.update(move |_| Err(Error::new(error)))?;
-            Runtime::load(r#"return require("ui").Text{"等待修复后保存…", style={padding=24}}"#)?
+            Project::host()?
+                .load(r#"return require("ui").Text{"等待修复后保存…", style={padding=24}}"#)?
         }
     };
     std::thread::Builder::new()

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod catalog;
 mod inspect;
 mod project;
 #[cfg(feature = "desktop")]
@@ -17,7 +18,11 @@ fn fail(path: &Path, error: impl std::fmt::Display) -> Fail {
 }
 
 const HELP: &str = "\
-luau-ui new DIRECTORY              Create a typed, multi-file app
+luau-ui new DIRECTORY [--plugin]   Create a typed app or local plugin
+luau-ui plugin list [--project DIR]
+luau-ui plugin add SOURCE [--grant NAME ...] [--project DIR]
+luau-ui plugin enable|disable|remove ID [--project DIR]
+luau-ui plugin grant|revoke ID NAME [--project DIR]
 luau-ui sdk [DIRECTORY]            Install or refresh editor types
 luau-ui check [DIRECTORY] [--types]  Compile sources, mount and optionally run luau-analyze
 luau-ui inspect [DIRECTORY] [--json] Inspect the first headless frame
@@ -28,6 +33,16 @@ fn run() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
     let command = args.next().unwrap_or_default();
     let command = command.to_str().ok_or("expected UTF-8 command")?;
+    #[cfg(all(feature = "desktop", target_os = "macos"))]
+    if command.is_empty() {
+        let exe = std::env::current_exe()?;
+        if let Some(contents) = exe.parent().and_then(Path::parent)
+            && contents.ends_with("Contents")
+            && contents.join("Resources/app/ui.json").is_file()
+        {
+            return watch::open(contents.join("Resources/app"), true);
+        }
+    }
     if matches!(command, "" | "-h" | "--help" | "help") {
         println!("{HELP}");
         return Ok(());
@@ -36,12 +51,16 @@ fn run() -> Result<()> {
         println!("luau-ui {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    if command == "plugin" {
+        return catalog::run(args);
+    }
     let mut path: Option<PathBuf> = None;
     let mut flag = false;
     for arg in args {
         if !flag
             && ((command == "check" && arg == "--types")
-                || (command == "inspect" && arg == "--json"))
+                || (command == "inspect" && arg == "--json")
+                || (command == "new" && arg == "--plugin"))
         {
             flag = true;
         } else if path.is_none() && !arg.to_string_lossy().starts_with('-') {
@@ -55,6 +74,7 @@ fn run() -> Result<()> {
     }
     let path = path.unwrap_or_else(|| ".".into());
     match command {
+        "new" if flag => catalog::scaffold(&path)?,
         "new" => {
             project::scaffold(&path)?;
             println!("Created {}. Run luau-ui dev {:?}", path.display(), path);
@@ -63,7 +83,8 @@ fn run() -> Result<()> {
         "check" | "inspect" => {
             let project = Project::read(&path, true)?;
             project.check(&path, command == "check" && flag)?;
-            let runtime = project.start()?;
+            let mut runtime = project.start()?;
+            runtime.poll()?;
             if command == "inspect" {
                 inspect::inspect(&runtime, flag);
             } else {

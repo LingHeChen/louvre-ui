@@ -33,7 +33,7 @@ fn create_validate_inspect_and_protect_existing_files() {
     let app = dir.path().join("中文 工程");
     ok("new", &app, &[]);
     ok("sdk", &app, &[]);
-    assert!(ok("check", &app, &[]).contains("6 nodes"));
+    assert!(ok("check", &app, &[]).contains("8 nodes"));
     let json = ok("inspect", &app, &["--json"]);
     assert!(!json.contains("你好"));
     let frame: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -86,4 +86,109 @@ fn check_types_when_analyzer_is_available() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(report.matches("TypeError").count() >= 3, "{report}");
+}
+
+fn plugin(app: &Path, args: &[&str], should_succeed: bool) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_luau-ui"))
+        .arg("plugin")
+        .args(args)
+        .arg("--project")
+        .arg(app)
+        .output()
+        .unwrap();
+    let message = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        output.status.success(),
+        should_succeed,
+        "{args:?}: {message}"
+    );
+    message
+}
+
+#[test]
+fn plugin_install_manage_rollback_and_reinstall() {
+    let root = tempfile::tempdir().unwrap();
+    let app = root.path().join("app");
+    let source = root.path().join("sample");
+    ok("new", &app, &[]);
+    ok("new", &source, &["--plugin"]);
+    let path = source.to_str().unwrap();
+    plugin(&app, &["add", path], true);
+    assert!(plugin(&app, &["list"], true).contains("sample  enabled"));
+    assert!(ok("inspect", &app, &[]).contains("@module/sample.main/"));
+    assert!(app.join("plugins/sample/src/main.luau").is_file());
+    plugin(&app, &["add", path], false);
+    plugin(&app, &["disable", "sample"], true);
+    assert!(!ok("inspect", &app, &[]).contains("@module/"));
+    plugin(&app, &["enable", "sample"], true);
+    if std::env::var_os("LUAU_ANALYZE").is_some() {
+        ok("check", &app, &["--types"]);
+    }
+    plugin(&app, &["remove", "sample"], true);
+    assert!(app.join("plugins/sample/src/main.luau").is_file());
+    assert!(plugin(&app, &["add", path], true).contains("registered"));
+}
+
+#[test]
+fn catalog_resolves_dependencies_before_writing_and_keeps_permissions_separate() {
+    let root = tempfile::tempdir().unwrap();
+    let app = root.path().join("app");
+    ok("new", &app, &[]);
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/workbench/plugins");
+    let stats = examples.join("statistics");
+    let goal = examples.join("goal");
+    let add_stats = [
+        "add",
+        stats.to_str().unwrap(),
+        "--grant",
+        "workspace.text.read",
+        "--grant",
+        "workspace.text.changed",
+        "--grant",
+        "workspace.result.write",
+    ];
+    let add_goal = [
+        "add",
+        goal.to_str().unwrap(),
+        "--grant",
+        "workspace.result.read",
+        "--grant",
+        "workspace.result.changed",
+    ];
+    assert!(plugin(&app, &add_goal, false).contains("missing dependency"));
+    assert!(plugin(&app, &add_stats[..2], false).contains("missing host grant"));
+    assert!(!app.join("plugins.json").exists());
+    assert!(!app.join("plugins").exists());
+    plugin(&app, &add_stats, true);
+    plugin(&app, &add_goal, true);
+    let path = app.join("plugins.json");
+    let before = fs::read(&path).unwrap();
+    for op in ["remove", "disable"] {
+        plugin(&app, &[op, "statistics"], false);
+    }
+    assert_eq!(before, fs::read(&path).unwrap());
+    plugin(&app, &["revoke", "goal", "workspace.result.read"], true);
+    assert!(plugin(&app, &["list"], true).contains("goal  disabled"));
+    plugin(&app, &["enable", "goal"], false);
+    plugin(&app, &["grant", "goal", "workspace.result.read"], true);
+    plugin(&app, &["enable", "goal"], true);
+    fs::write(
+        app.join("plugins/goal/src/progress.luau"),
+        "error('broken')",
+    )
+    .unwrap();
+    plugin(&app, &["disable", "goal"], true);
+    plugin(&app, &["remove", "goal"], true);
+    plugin(&app, &add_goal, false);
+    assert_eq!(
+        fs::read_to_string(app.join("plugins/goal/src/progress.luau")).unwrap(),
+        "error('broken')"
+    );
+    assert!(plugin(&app, &["list"], true).contains("statistics  enabled"));
+    fs::write(&path, "{\"../escape\":{\"enabled\":true}}").unwrap();
+    assert!(failure("check", &app, &[]).contains("invalid plugin id"));
 }

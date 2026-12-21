@@ -1,5 +1,6 @@
 use crate::{
     Bundle, Cancellation, Error, Result, Rows, Runtime,
+    channels::Channels,
     resources::{Acquire, Request},
     tasks::{Command, Key, Owner, Work},
 };
@@ -19,6 +20,11 @@ enum Capability {
     Task(Rc<Task>),
     Resource(Rc<Resource>),
     Event,
+    Channel {
+        name: String,
+        initial: Rc<str>,
+        read: bool,
+    },
 }
 
 /// The only capabilities visible to an application are explicitly registered.
@@ -121,6 +127,56 @@ impl Host {
                 }))
             })),
         )
+    }
+
+    /// Add a per-runtime UTF-8 channel and three independent capabilities.
+    /// Writes are staged actions and notifications run on the next poll.
+    pub fn register_channel(&mut self, name: &str, initial: &str) -> Result<()> {
+        if !crate::Module::valid_id(name) {
+            return Err(Error::new("invalid channel name"));
+        }
+        Channels::check(initial)?;
+        let mut candidate = self.clone();
+        let initial: Rc<str> = initial.into();
+        for (suffix, read) in [("read", true), ("write", false)] {
+            candidate.insert(
+                &format!("{name}.{suffix}"),
+                Capability::Channel {
+                    name: name.into(),
+                    initial: initial.clone(),
+                    read,
+                },
+            )?;
+        }
+        candidate.register_event(&format!("{name}.changed"))?;
+        *self = candidate;
+        Ok(())
+    }
+
+    pub(crate) fn bind_channels(&mut self, channels: &Channels) {
+        for capability in self.capabilities.values_mut() {
+            if let Capability::Channel {
+                name,
+                initial,
+                read,
+            } = capability
+            {
+                channels.init(name, initial);
+                let channels = channels.clone();
+                let name = name.clone();
+                *capability = if *read {
+                    Capability::Query(Rc::new(move |lua, _| lua.to_value(&channels.read(&name))))
+                } else {
+                    Capability::Action(Rc::new(move |lua, arg| {
+                        let value: String = lua.from_value(arg)?;
+                        Channels::check(&value).map_err(mlua::Error::external)?;
+                        let channels = channels.clone();
+                        let name = name.clone();
+                        Ok(Box::new(move || channels.write(&name, value)))
+                    }))
+                };
+            }
+        }
     }
 
     /// Declare an event source. Only scripts with this grant may subscribe.

@@ -18,6 +18,7 @@
 
 mod animation;
 mod bundle;
+mod channels;
 pub mod editing;
 mod error;
 mod frame;

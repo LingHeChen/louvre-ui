@@ -1,0 +1,11 @@
+{
+  "id": "goal",
+  "name": "篇幅目标",
+  "version": "1.0.0",
+  "api": "^0.1",
+  "dependencies": { "statistics": "^1.0" },
+  "permissions": ["workspace.result.read", "workspace.result.changed"],
+  "contributes": [
+    {"id":"progress","point":"panel","entry":"src/progress.luau"}
+  ]
+}

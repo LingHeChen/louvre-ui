@@ -1,5 +1,6 @@
 use crate::{
     Bundle, Error, Event, Frame, Host, Module, Renderer, ResourceCounts, Result, Stats, Updates,
+    channels::Channels,
     instance::{Instance, Session, event_value},
     modules::Modules,
     tasks::{CAPACITY, Workers},
@@ -15,6 +16,7 @@ pub struct Runtime {
     modules: Modules,
     frame: Frame,
     workers: Workers,
+    channels: Channels,
     updates: async_channel::Receiver<()>,
 }
 
@@ -25,6 +27,9 @@ impl Runtime {
 
     pub(crate) fn build(host: Host, source: &Bundle, desired: Vec<Module>) -> Result<Self> {
         let (wake, updates) = async_channel::bounded(1);
+        let mut host = host;
+        let channels = Channels::new(wake.clone());
+        host.bind_channels(&channels);
         let workers = Workers::new(wake);
         let root = Session::prepare(&host, source, &workers, String::new(), None)?;
         let mut modules = Modules::default();
@@ -39,6 +44,7 @@ impl Runtime {
             modules,
             frame,
             workers,
+            channels,
             updates,
         };
         runtime.publish(u32::MAX);
@@ -97,7 +103,7 @@ impl Runtime {
     }
     pub fn pending_tasks(&self) -> usize {
         let counts = self.resources();
-        counts.tasks + counts.timers
+        counts.tasks + counts.timers + self.channels.pending()
     }
 
     /// Get a generation-qualified control id. Do not cache it across reloads.
@@ -221,6 +227,10 @@ impl Runtime {
     /// transaction. A failing VM cannot prevent delivery to other subscribers.
     pub fn emit(&mut self, topic: &str, payload: impl serde::Serialize) -> Result<usize> {
         self.host.check_event(topic)?;
+        self.deliver(topic, payload)
+    }
+
+    fn deliver(&mut self, topic: &str, payload: impl serde::Serialize) -> Result<usize> {
         let mut count = 0;
         let mut errors = Vec::new();
         for index in 0..=self.modules.items.len() {
@@ -291,7 +301,33 @@ impl Runtime {
         if count == CAPACITY {
             let _ = self.workers.wake.try_send(());
         }
-        Ok(count)
+        Ok(count + self.drain_channels()?)
+    }
+
+    /// Bound feedback between independently authored signal handlers.
+    fn drain_channels(&mut self) -> Result<usize> {
+        let mut delivered = 0;
+        let mut errors = Vec::new();
+        for _ in 0..16 {
+            let events = self.channels.take();
+            if events.is_empty() {
+                break;
+            }
+            for (topic, payload) in events {
+                match self.deliver(&topic, payload) {
+                    Ok(count) => delivered += count,
+                    Err(e) => errors.push(e.to_string()),
+                }
+            }
+        }
+        if !self.channels.take().is_empty() {
+            errors.push("channel feedback did not stabilize in 16 passes".into());
+        }
+        if errors.is_empty() {
+            Ok(delivered)
+        } else {
+            Err(Error::new(errors.join("\n")))
+        }
     }
 
     /// A failed stage keeps the old application live. A cleanup error after

@@ -1,7 +1,15 @@
 //! Filesystem operations stay in the CLI. Only sealed source bundles enter core.
-use super::{Result, fail};
+use super::{
+    Result,
+    catalog::{self, Policy},
+    fail,
+};
+#[cfg(test)]
+mod tests;
 use luau_ui::{Bundle, Host, Runtime};
+use luau_ui_plugins::{API_VERSION, Plan, Plugin, Registry};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
@@ -14,7 +22,7 @@ const SDK: [(&str, &str); 2] = [
     ("host.luau", include_str!("../sdk/host.luau")),
 ];
 
-fn directory(path: &Path) -> Result<()> {
+pub(super) fn directory(path: &Path) -> Result<()> {
     let meta = fs::symlink_metadata(path).map_err(|e| fail(path, e))?;
     if !meta.is_dir() {
         return Err(fail(path, "expected an ordinary directory"));
@@ -37,7 +45,7 @@ pub(super) fn read(path: &Path, limit: usize) -> Result<String> {
     Ok(s)
 }
 
-fn sources(project: &Path) -> Result<Vec<(String, String)>> {
+pub(super) fn sources(project: &Path) -> Result<Vec<(String, String)>> {
     fn walk(
         base: &Path,
         dir: &Path,
@@ -92,36 +100,98 @@ fn sources(project: &Path) -> Result<Vec<(String, String)>> {
 #[serde(deny_unknown_fields)]
 struct Config {
     entry: String,
+    #[serde(default)]
+    extensions: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Project {
     app: Bundle,
+    plugins: Plan,
 }
 
 impl Project {
     pub fn read(root: &Path, debug: bool) -> Result<Self> {
+        Self::candidate(root, debug, &catalog::policy(root)?, None)
+    }
+
+    pub fn candidate(
+        root: &Path,
+        debug: bool,
+        catalog: &Policy,
+        addition: Option<&Plugin>,
+    ) -> Result<Self> {
         directory(root)?;
         let path = root.join("ui.json");
         let config: Config =
             serde_json::from_str(&read(&path, 65536)?).map_err(|e| fail(&path, e))?;
         let app = Bundle::new(config.entry, sources(root)?)?.with_debug(debug);
-        Ok(Self { app })
+        let mut registry = Registry::new();
+        for (name, slot) in &config.extensions {
+            registry.point(name, slot)?;
+        }
+        for (id, access) in catalog {
+            if !access.enabled {
+                continue;
+            }
+            let plugin = if let Some(plugin) = addition.filter(|p| p.manifest().id == *id) {
+                plugin.clone()
+            } else {
+                let folder = root.join("plugins");
+                directory(&folder)?;
+                catalog::load(&folder.join(id))?
+            };
+            if &plugin.manifest().id != id {
+                return Err(format!("installed plugin id mismatch: {id}").into());
+            }
+            registry.register(plugin.with_debug(debug), access.clone())?;
+        }
+        Ok(Self {
+            app,
+            plugins: registry.resolve()?,
+        })
+    }
+
+    pub fn host() -> Result<Host> {
+        let mut host = Host::new();
+        host.register("app.info", |_: ()| {
+            Ok(serde_json::json!({"api":API_VERSION,"platform":std::env::consts::OS}))
+        })?;
+        host.register_channel("workspace.text", "")?;
+        host.register_channel("workspace.result", "")?;
+        Ok(host)
     }
 
     pub fn start(&self) -> Result<Runtime> {
-        Ok(Host::new().load_bundle(self.app.clone())?)
+        Ok(Self::host()?.load_project(self.app.clone(), self.plugins.modules().to_vec())?)
     }
 
-    #[cfg(feature = "desktop")]
+    #[cfg(any(test, feature = "desktop"))]
     pub fn reload(self, runtime: &mut Runtime) -> luau_ui::Result<Option<luau_ui::Error>> {
-        runtime.reload_bundle(self.app)
+        self.plugins.apply(runtime, Some(self.app))
     }
 
     pub fn check(&self, root: &Path, types: bool) -> Result<()> {
         self.app.check_syntax()?;
         if types {
             analyze(root, &self.app)?;
+        }
+        for id in self.plugins.order() {
+            let plugin = self
+                .plugins
+                .modules()
+                .iter()
+                .find(|m| {
+                    m.id()
+                        .rsplit_once('.')
+                        .is_some_and(|(prefix, _)| prefix == id)
+                })
+                .expect("validated contribution");
+            let dir = root.join("plugins").join(id);
+            plugin.bundle().check_syntax().map_err(|e| fail(&dir, e))?;
+            if types {
+                analyze(&dir, plugin.bundle())?;
+            }
         }
         Ok(())
     }
@@ -145,7 +215,7 @@ fn analyze(root: &Path, bundle: &Bundle) -> Result<()> {
     Ok(())
 }
 
-fn create(path: &Path, text: &str) -> Result<()> {
+pub(super) fn create(path: &Path, text: &str) -> Result<()> {
     OpenOptions::new()
         .create_new(true)
         .write(true)
@@ -159,7 +229,7 @@ pub(super) fn scaffold(root: &Path) -> Result<()> {
     fs::create_dir(root.join("src"))?;
     create(
         &root.join("ui.json"),
-        "{\n  \"entry\": \"src/main.luau\"\n}\n",
+        "{\n  \"entry\": \"src/main.luau\",\n  \"extensions\": {\"panel\":\"panels\", \"footer\":\"footer\"}\n}\n",
     )?;
     create(
         &root.join("src/main.luau"),
