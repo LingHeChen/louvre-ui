@@ -1,6 +1,6 @@
 # 应用开发与 API
 
-本文描述 `0.1` 的接入约定。Rust 应用只需要核心库，选择原生窗口时再引入桌面包。脚本的两个公共入口是 `require("ui")` 和 `require("host")`。控件属性、动画、布局、输入与无障碍见[控件与原生交互](CONTROLS.md)。
+本文描述 `0.1` 的接入约定。Rust 应用只需要核心库，选择原生窗口时再引入桌面包。脚本的两个公共入口是 `require("ui")` 和 `require("host")`。脚手架中使用同一接口的类型化别名 `require("@sdk/ui")` 和 `require("@sdk/host")`。控件属性、动画、布局、输入与无障碍见[控件与原生交互](CONTROLS.md)。
 
 ## 加载与渲染
 
@@ -11,6 +11,8 @@
 - `frame.revision` 随成功提交递增。`frame.scope` 变化时要丢弃当前应用的视图、输入和动画状态。相同作用域内按 `Rc::ptr_eq` 跳过未变子树。把后端实例与一份运行时配对。
 - `frame.stats` 中 `passes` 表示本次达到稳定状态需要几次求值，`rendered_components` 是期间显式组件的渲染函数执行次数。`nodes` 与 `reused` 描述最后一轮 Rust 快照，与原生绘制次数分别统计。
 - 桌面入口为 `luau_ui_gpui::run(runtime)`。需要从宿主替换窗口内容时，先创建 `Desktop::new()` 并取出 `handle()`，再调用 `desktop.run(runtime)`。`handle.reload(source)` 成功表示请求已入队。实际加载在窗口线程执行，失败时显示错误并保留当前页面。
+
+加载多个源文件时使用 `Host::load_bundle`。独立扩展用 `Host::load_project` 或 `Runtime::mount_module`。窗口中的批量替换可以用 `DesktopHandle::update` 将闭包交给 UI 线程。详见[开发工具](DEVELOPMENT.md)、[模块生命周期](MODULES.md)和[插件注册表](PLUGINS.md)。
 
 ## 状态与组件
 
@@ -52,7 +54,7 @@ return ui.Row {
 
 1. 每次事件先记录状态写入并暂存任务及宿主动作，再生成候选 Luau 描述和 Rust 快照。渲染与属性绑定须只读，写状态会触发回滚。
 2. 首次出现时父组件先于子组件执行 `onMount`，它可返回清理函数。现有实例快照改变时执行 `onUpdate`，同一事务内每个实例最多一次。钩子可以更新状态。
-3. 离开时按逆序释放。每个实例依次调用挂载返回的清理函数和 `onUnmount`，注销对应异步任务。相同键再次挂载时有新的任务归属。
+3. 离开时按逆序释放。每个实例依次调用挂载返回的清理函数和 `onUnmount`，注销对应异步任务、定时器、事件监听和 Rust 资源。相同键再次挂载时有新的任务归属。
 4. 校验、渲染或钩子失败时，恢复框架记录的状态与已提交帧，丢弃候选任务和暂存动作。任意 Luau 表的原地修改、外部 I/O 和 Rust 闭包自身的副作用不在回滚范围内。
 5. `runtime.unmount()` 消费运行时并报告清理错误。直接丢弃运行时也会清理。一次事务最多尝试 16 轮稳定化，常规 UI 树限制 5,000 个节点，根深度为 0，最大深度为 48。
 
@@ -96,7 +98,11 @@ return ui.app {
 | `register_rows` | `host.call(name, arg?)` | 返回 Rust 只读行源，用 `:len()` 获取总条数 |
 | `register_action` | `host.action(name, arg?)` | 准备函数先校验输入，返回的 `FnOnce()` 在事务提交后执行 |
 | `register_task` | `host.task(key, name, arg, done)` | 在工作线程执行，通过 `done(value, err)` 把结果或错误送回 UI 线程 |
-| — | `host.cancel(key)` | 取消当前实例相应键的任务，同时抑制迟到回调 |
+| `register_event` | `host.listen(key, topic, callback)` | Rust 调用 `runtime.emit(topic, value)`，接收方在 UI 线程处理 |
+| `register_resource` | `host.acquire(key, name, arg?)` | 事务提交后创建 Rust 资源，替换、取消或卸载时释放 |
+| `register_channel` | `host.call("name.read")`、`host.action("name.write", text)`、`host.listen(key, "name.changed", callback)` | 每个运行时一份字符串，三种能力独立授权 |
+| — | `host.after(key, ms, callback)` | 单次计时，延迟为 1 到 86,400,000 之间的整数毫秒 |
+| — | `host.cancel(key)` | 取消当前实例对应键的任务、定时器、监听或资源 |
 
 ```rust
 let mut host = luau_ui::Host::new();
@@ -125,6 +131,6 @@ return ui.Column {
 ```
 
 - 动作、启动与取消任务放在事件、生命周期或任务完成回调里。相同组件实例与相同任务键只保留最后一次请求。已有请求在新事务失败时继续有效。
-- 每个运行时最多 4 个并行工作线程，最多保留 64 个待回调任务。替换脚本沿用同一并发额度。Rust 任务应在昂贵步骤之间检查 `Cancellation::is_cancelled()`。取消会丢弃回调，已运行的线程需要自行退出。
+- 每个运行时的根应用和全部模块共享最多 4 个并行工作线程。每个 VM 允许最多 64 个仍在使用的键，任务、定时器、订阅和资源共用名额。替换脚本沿用同一并发额度。Rust 任务应在昂贵步骤之间检查 `Cancellation::is_cancelled()`。取消会丢弃回调，已运行的线程需要自行退出。
 - 自定义宿主在自己的事件循环中等候 `runtime.updates().changed().await`，然后在 UI 线程调用 `runtime.poll()` 并渲染最新帧。只使用一个唤醒接收方，通知会合并。测试也可以手动轮询。GPUI 后端已处理唤醒。
 - `runtime.reload(source)` 先在新 VM 迁移键和类型匹配的字符串、布尔值与有限数字，构建有效首帧后清理旧实例。`Err` 表示未切换，`Ok(None)` 表示切换完成，`Ok(Some(error))` 表示已切换且旧实例清理有警告。两份脚本不共享全局变量。

@@ -4,9 +4,25 @@
 
 用 Luau 写界面和交互，用 Rust 提供系统能力、数据和后台任务。应用把代码交给同一个运行时，再选择 GPUI 原生窗口或无窗口的 Headless 后端。Luau 随 Rust 构建，运行时无需 Node.js、浏览器或额外安装的解释器。
 
-## 先跑一个例子
+## 先体验带插件的写作台
 
-需要 Rust stable、Cargo 和本机 C/C++ 工具链。桌面版还需要 GPUI 对应平台的图形开发环境。实测环境与平台范围见[验收记录](docs/VERIFICATION.md)。
+在仓库根目录运行下面的命令。第一次构建需要 Rust stable、Cargo 和本机原生编译工具链。
+
+```sh
+cargo run --locked -p luau-ui-cli --features desktop -- dev examples/workbench
+```
+
+编辑左侧正文，右侧的统计插件会重新计算字符和段落，再通知进度插件。试试选择 300 字目标，然后把[进度插件](examples/workbench/plugins/goal/src/progress.luau)里的 `option(500)` 改成 `option(600)` 并保存。新按钮出现时，当前正文与 300 字目标仍然保留。按 ⌘/Ctrl + Shift + I 可以查看组件、插槽、来源行号和实际布局。示例文稿只保存在当前窗口内。
+
+macOS 也可以运行 `scripts/macos-demo.sh --release workbench`，再打开 `target/release/UI-workbench.app`。这个本地开发包运行的是 `Contents/Resources/app` 下的副本。修改仓库示例时请使用上面的 `dev` 命令。
+
+- [开发工具与热更新](docs/DEVELOPMENT.md) 介绍项目脚手架、Luau 类型提示、检查命令和调试器。
+- [模块、权限与资源](docs/MODULES.md) 说明 Rust 宿主如何挂载独立脚本，处理事件、回滚和资源释放。
+- [插件开发与管理](docs/PLUGINS.md) 给出可直接执行的安装、授权、停用和卸载流程。
+
+## 其他原生示例
+
+需要 Rust stable、Cargo 和本机 C/C++ 工具链。桌面版还需要 GPUI 对应平台的图形开发环境。实测环境与平台范围见[最新验收记录](docs/VERIFICATION-P3-P5.md)。
 
 ```sh
 cargo run --locked -p ui-demos --features desktop -- todo
@@ -82,6 +98,9 @@ cargo run --locked -p luau-ui --example embedded
 | [crates/core](crates/core) | 公开的 Rust 接口、Luau VM、任务调度、不可变快照、输入模型、语义和 Headless |
 | [crates/core/luau](crates/core/luau) | 内嵌 SDK，提供组件、响应式状态、主题、路由与生命周期 |
 | [crates/gpui](crates/gpui) | GPUI 桌面后端、独立组件视图、缓存、动画、输入法、剪贴板、无障碍适配 |
+| [crates/cli](crates/cli) | 脚手架、类型文件、开发模式、布局检查与本地插件管理 |
+| [crates/plugins](crates/plugins) | 插件清单、宿主授权、扩展点、版本和依赖解析 |
+| [examples/workbench](examples/workbench) | 可独立运行的 Luau 写作台，包含统计和目标插件 |
 | [demos](demos) | 应用脚本、数据、分析任务和验收用例，业务逻辑留在宿主 |
 
 核心包不依赖 GPUI、示例或其他业务仓库。增加后端时实现 `Renderer::present(&Frame)`，将输入映射成 `Event`。组件显式声明 `key` 后可独立缓存，Rust 侧能直接复用未变子树。
@@ -95,11 +114,12 @@ scripts/check.sh
 cargo run --locked --release -p ui-demos --bin benchmark -- 5
 ```
 
-默认 `cargo test` 只构建核心和无窗口示例。`scripts/check.sh` 需要 Rustfmt、Clippy 和 POSIX shell，默认还检查原生后端。它会验证依赖边界、运行测试，并创建一个独立 Cargo 工作区以检查应用端接入。指定 `LUAU_ANALYZE` 或在 PATH 中提供 `luau-analyze` 可附加检查 SDK 的严格类型。
+默认 `cargo test` 运行核心、插件、无窗口 CLI 和示例测试。`scripts/check.sh` 需要 Rustfmt、Clippy 和 POSIX shell，默认还检查原生后端。它会验证依赖边界、运行测试，并创建两个独立 Cargo 工作区检查核心与插件宿主的接入。指定 `LUAU_ANALYZE` 或在 PATH 中提供 `luau-analyze` 可附加检查 SDK 的严格类型。
 
 - [应用开发与 API](docs/API.md) 覆盖事件、状态、控件、任务和后端约定。
 - [控件与原生交互](docs/CONTROLS.md) 介绍样式、表格、动画、编辑器与无障碍。
-- [验收记录](docs/VERIFICATION.md) 包含基准口径、复现步骤与尚未覆盖的平台。
+- [P3–P5 验收记录](docs/VERIFICATION-P3-P5.md) 包含实际窗口、插件与权限验证、5 万条订单回归和可执行文件大小。
+- [P0–P2 验收记录](docs/VERIFICATION.md) 保留原先的控件、输入、布局和渲染基线。
 - [来源与许可证](NOTICE.md) 记录沿用部分的来源与声明。
 
-当前目标是让独立应用能够使用 P0–P2 的框架能力。工具面板演示的是宿主控制的整份脚本替换。第三方插件权限、独立模块容器、开发工具链和办公项目集成仍在后续阶段。
+当前实现覆盖 P0–P5。插件从本地目录安装，各贡献运行在独立的进程内 Luau VM，适合由宿主管理和审核的扩展。轻办集成属于后续 P6，项目没有引用轻办代码或运行目录。

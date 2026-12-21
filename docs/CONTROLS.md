@@ -9,6 +9,7 @@
 | 控件 | 用法 |
 | --- | --- |
 | `Div`、`Column`、`Row` | Flex 容器，`Column` 和 `Row` 也接受顶层 `gap` |
+| `Slot` | 宿主提供的空容器。必须有唯一的 `id`，通过 `style` 控制尺寸、方向和间距。详见[独立模块](MODULES.md) |
 | `Scroll`、`Spacer`、`Divider` | 纵向滚动、占据剩余空间、细分隔线。滚动区域需要高度或受约束的 `grow` |
 | `Text`、`Image` | 文本和本地路径 `src`。为图片提供 `label`。路径由桌面宿主进程解析 |
 | `Button`、`Tab` | `onClick()`，标签页选中状态用 `checked` 绑定 |
