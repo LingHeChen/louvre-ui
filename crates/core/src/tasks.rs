@@ -1,12 +1,15 @@
 //! Workers own only Send data. Callbacks and the VM stay on the owning thread.
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    resources::{Request, Resources},
+};
 use mlua::Function;
 use std::{
     collections::{HashMap, VecDeque},
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
 };
@@ -32,6 +35,11 @@ impl Cancellation {
 pub struct Updates(pub(crate) async_channel::Receiver<()>);
 
 impl Updates {
+    /// Consume a pending wakeup in an existing synchronous event loop.
+    pub fn try_changed(&self) -> bool {
+        self.0.try_recv().is_ok()
+    }
+
     pub async fn changed(&self) -> bool {
         self.0.recv().await.is_ok()
     }
@@ -40,11 +48,12 @@ impl Updates {
 pub(crate) type Work = Box<dyn FnOnce(Cancellation) -> Result<serde_json::Value> + Send>;
 pub(crate) type Owner = u64;
 
-#[derive(Clone, Hash, PartialEq, Eq)]
+#[derive(Clone, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Key(pub Owner, pub String);
 
 pub(crate) enum Command {
     Start(Key, Work, Function),
+    Hold(Key, Request),
     Cancel(Key),
     Release(Owner),
     Effect(Box<dyn FnOnce()>),
@@ -58,27 +67,44 @@ struct Pending {
 
 type Response = (u64, Result<serde_json::Value>);
 
+/// The concurrency budget belongs to the whole window, including retired
+/// generations whose cooperative jobs haven't stopped yet.
+#[derive(Clone)]
+pub(crate) struct Workers {
+    running: Arc<AtomicUsize>,
+    pub wake: async_channel::Sender<()>,
+}
+
+impl Workers {
+    pub fn new(wake: async_channel::Sender<()>) -> Self {
+        Self {
+            running: Arc::default(),
+            wake,
+        }
+    }
+}
+
 pub(crate) struct Scheduler {
+    pub resources: Resources,
     serial: u64,
-    running: usize,
+    workers: Workers,
     jobs: HashMap<u64, Pending>,
     queue: VecDeque<(u64, Work)>,
     send: mpsc::Sender<Response>,
     receive: mpsc::Receiver<Response>,
-    wake: async_channel::Sender<()>,
 }
 
 impl Scheduler {
-    pub(crate) fn new(wake: async_channel::Sender<()>) -> Self {
+    pub(crate) fn new(workers: Workers) -> Self {
         let (send, receive) = mpsc::channel();
         Self {
+            resources: Resources::default(),
             serial: 0,
-            running: 0,
+            workers,
             jobs: HashMap::new(),
             queue: VecDeque::new(),
             send,
             receive,
-            wake,
         }
     }
 
@@ -88,14 +114,25 @@ impl Scheduler {
 
     // Check the final set, not the number of active workers. A replacement
     // at capacity must still be allowed, and failure must not cancel old work.
-    pub(crate) fn validate(&self, commands: &[Command]) -> mlua::Result<()> {
-        if self.jobs.len() + commands.len() <= CAPACITY {
+    pub(crate) fn validate(&mut self, commands: &[Command]) -> mlua::Result<()> {
+        if commands.is_empty() {
             return Ok(());
         }
-        let mut keys: std::collections::HashSet<_> = self.jobs.values().map(|p| &p.key).collect();
+        if commands
+            .iter()
+            .any(|c| matches!(c, Command::Hold(_, Request::After(..))))
+        {
+            self.resources.prepare(&self.workers.wake)?;
+        }
+        let mut keys: std::collections::HashSet<_> = self
+            .jobs
+            .values()
+            .map(|p| &p.key)
+            .chain(self.resources.keys())
+            .collect();
         for command in commands {
             match command {
-                Command::Start(key, ..) => {
+                Command::Start(key, ..) | Command::Hold(key, ..) => {
                     keys.insert(key);
                 }
                 Command::Cancel(key) => {
@@ -106,12 +143,13 @@ impl Scheduler {
             }
         }
         if keys.len() > CAPACITY {
-            return Err(mlua::Error::runtime("too many pending tasks"));
+            return Err(mlua::Error::runtime("too many pending tasks or resources"));
         }
         Ok(())
     }
 
     fn cancel(&mut self, matches: impl Fn(&Key) -> bool) {
+        self.resources.cancel(&matches);
         self.jobs.retain(|_, pending| {
             if matches(&pending.key) {
                 pending.cancel.cancel();
@@ -126,8 +164,33 @@ impl Scheduler {
         if commands.is_empty() {
             return;
         }
-        for command in commands {
+        // A superseded preparation must never create a guard or start work.
+        let mut released = std::collections::HashSet::new();
+        let mut replaced = std::collections::HashSet::new();
+        let mut live = vec![true; commands.len()];
+        for (index, command) in commands.iter().enumerate().rev() {
             match command {
+                Command::Start(k, ..) | Command::Hold(k, ..) => {
+                    live[index] = !released.contains(&k.0) && replaced.insert(k)
+                }
+                Command::Cancel(k) => {
+                    replaced.insert(k);
+                }
+                Command::Release(owner) => {
+                    released.insert(*owner);
+                }
+                Command::Effect(_) => {}
+            }
+        }
+        for (command, keep) in commands.into_iter().zip(live) {
+            if !keep {
+                continue;
+            }
+            match command {
+                Command::Hold(key, request) => {
+                    self.cancel(|old| *old == key);
+                    self.resources.acquire(key, request);
+                }
                 Command::Start(key, job, callback) => {
                     self.cancel(|old| *old == key);
                     self.serial += 1;
@@ -146,49 +209,55 @@ impl Scheduler {
                 Command::Effect(effect) => effect(),
             }
         }
+        self.resources.arm();
         self.queue.retain(|(id, _)| self.jobs.contains_key(id));
         self.launch();
     }
 
     fn launch(&mut self) {
-        while self.running < PARALLELISM {
+        // Only the owning UI thread increments running. Workers decrement it.
+        while self.workers.running.load(Ordering::Acquire) < PARALLELISM {
             let Some((id, work)) = self.queue.pop_front() else {
                 break;
             };
             let token = self.jobs[&id].cancel.clone();
             let send = self.send.clone();
-            let wake = self.wake.clone();
-            self.running += 1;
+            let workers = self.workers.clone();
+            workers.running.fetch_add(1, Ordering::AcqRel);
             let spawn = std::thread::Builder::new()
                 .name("ui-worker".into())
                 .spawn(move || {
                     let result = catch_unwind(AssertUnwindSafe(|| work(token)))
                         .unwrap_or_else(|_| Err(Error::new("host task panicked")));
-                    if send.send((id, result)).is_ok() {
-                        let _ = wake.try_send(());
-                    }
+                    workers.running.fetch_sub(1, Ordering::AcqRel);
+                    let _ = send.send((id, result));
+                    // Even when this VM is gone, another VM may have queued work.
+                    let _ = workers.wake.try_send(());
                 });
             if let Err(error) = spawn {
+                self.workers.running.fetch_sub(1, Ordering::AcqRel);
                 let _ = self.send.send((id, Err(Error::new(error.to_string()))));
-                let _ = self.wake.try_send(());
+                let _ = self.workers.wake.try_send(());
             }
         }
     }
 
     pub(crate) fn take_ready(&mut self) -> Option<(Owner, Function, Result<serde_json::Value>)> {
+        self.launch();
         while let Ok((id, result)) = self.receive.try_recv() {
-            self.running -= 1;
-            self.launch();
             if let Some(job) = self.jobs.remove(&id) {
                 return Some((job.key.0, job.callback, result));
             }
         }
-        None
+        self.resources
+            .due()
+            .map(|(owner, callback)| (owner, callback, Ok(serde_json::Value::Null)))
     }
 
     pub(crate) fn clear(&mut self) {
         self.cancel(|_| true);
         self.queue.clear();
+        self.resources.arm();
     }
 }
 

@@ -342,3 +342,85 @@ fn desktop_reload_rejects_broken_code_then_swaps_views_and_callbacks(cx: &mut Te
     cx.simulate_keystrokes(go);
     assert_eq!(value(&app, cx, "hit"), "12");
 }
+
+#[gpui::test]
+fn module_reload_reflows_native_slots_routes_clicks_and_keeps_focus(cx: &mut TestAppContext) {
+    use luau_ui::{Bundle, Module};
+    const COUNTER: &str = r#"local ui=require("ui")
+        local c=ui.state(0,"counter")
+        return ui.Button{id="tap",style={height=40,width=120},
+            text=ui.binding(function()return tostring(c:get())end),
+            onClick=function()c:set(c:get()+1)end}"#;
+    let mut rt = Runtime::load(
+        r#"local ui=require("ui")
+        return ui.Column{ui.Slot{id="upper"},ui.Slot{id="lower"}} "#,
+    )
+    .unwrap();
+    for (name, id) in [("first", "upper"), ("second", "lower")] {
+        rt.mount_module(Module::new(name, id, Bundle::single(COUNTER).unwrap()))
+            .unwrap();
+    }
+    let desktop = Desktop::new().with_inspector();
+    let handle = desktop.handle();
+    cx.update(install_keys);
+    let (app, cx) = cx.add_window_view(move |window, cx| View::new(rt, desktop, window, cx));
+    cx.run_until_parked();
+    let locate = |name: &str, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let view = app.read(cx);
+            let id = view.runtime.module_id(name, "tap").unwrap();
+            let geometry = &view.root.read(cx).resources.bounds;
+            let rect = geometry.rects.borrow()[&id];
+            (id, rect)
+        })
+    };
+    let (original, top) = locate("first", cx);
+    let (sibling, before) = locate("second", cx);
+    cx.simulate_click(top.center(), Modifiers::default());
+    assert_eq!(value(&app, cx, &original), "1");
+    cx.simulate_click(before.center(), Modifiers::default());
+    assert_eq!(value(&app, cx, &sibling), "1");
+    handle
+        .update(|app| {
+            app.reload_module(
+                "first",
+                Bundle::single(
+                    COUNTER
+                        .replace("height=40", "height=90")
+                        .replace("+1", "+5"),
+                )?,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let (current, top) = locate("first", cx);
+    let (kept, after) = locate("second", cx);
+    assert_ne!(original, current);
+    assert_eq!(sibling, kept);
+    assert_eq!(after.origin.y - before.origin.y, px(50.));
+    cx.simulate_keystrokes("space");
+    assert_eq!(value(&app, cx, &sibling), "2");
+    cx.simulate_click(top.center(), Modifiers::default());
+    assert_eq!(value(&app, cx, &current), "6");
+    cx.simulate_click(after.center(), Modifiers::default());
+    assert_eq!(value(&app, cx, &sibling), "3");
+    let chord = if cfg!(target_os = "macos") {
+        "cmd-shift-i"
+    } else {
+        "ctrl-shift-i"
+    };
+    for state in [true, false] {
+        cx.simulate_keystrokes(chord);
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|_, cx| app.read(cx).inspector.as_ref().unwrap().open),
+            state
+        );
+    }
+    handle.update(|rt| rt.unmount_module("first")).unwrap();
+    cx.run_until_parked();
+    let (_, last) = locate("second", cx);
+    assert_eq!(last.origin.y, top.origin.y);
+    cx.simulate_click(last.center(), Modifiers::default());
+    assert_eq!(value(&app, cx, &sibling), "4");
+}

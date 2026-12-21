@@ -55,6 +55,9 @@ pub struct Node {
     pub component_keys: Vec<String>,
     // A Canvas owns its shapes. Only UI children form view boundaries.
     pub has_slots: bool,
+    /// An empty host-provided mount point for isolated modules.
+    pub slot: bool,
+    pub(crate) contains_slot: bool,
     pub style: Style,
     pub label: String,
     pub placeholder: String,
@@ -84,6 +87,12 @@ pub struct Node {
     pub children: Vec<Rc<Node>>,
 }
 impl Node {
+    pub(crate) fn has_slot(&self, id: &str) -> bool {
+        self.contains_slot
+            && ((self.slot && self.id == id)
+                || self.children.iter().any(|child| child.has_slot(id)))
+    }
+
     pub fn find(&self, id: &str) -> Option<&Self> {
         if self.id == id {
             Some(self)

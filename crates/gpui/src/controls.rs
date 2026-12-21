@@ -106,6 +106,9 @@ pub(super) fn frame(
                 .collect::<Vec<_>>(),
         );
     }
+    if n.slot {
+        e = e.overflow_hidden();
+    }
     if s.scroll {
         e = e.overflow_y_scroll();
     }

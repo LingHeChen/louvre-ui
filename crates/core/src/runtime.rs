@@ -1,158 +1,20 @@
 use crate::{
-    Bundle, Error, Event, Frame, Host, Node, Renderer, Result, Stats, Updates,
-    snapshot::{SnapshotCache, number, parse_snapshot},
-    tasks::{CAPACITY, Command, Scheduler},
+    Bundle, Error, Event, Frame, Host, Module, Renderer, ResourceCounts, Result, Stats, Updates,
+    instance::{Instance, Session, event_value},
+    modules::Modules,
+    tasks::{CAPACITY, Workers},
     vm::Vm,
 };
-use mlua::{Function, Lua, LuaSerdeExt, Table, Value};
+use mlua::{Function, LuaSerdeExt, Value};
 
-struct Session {
-    vm: Vm,
-    cache: SnapshotCache,
-    tasks: Scheduler,
-    page: u64,
-    mounted: bool,
-}
-
-type Resolved = (Table, Option<String>, Option<String>, Option<u64>, usize);
-type Prepared = (Session, Frame, Vec<Command>);
-
-impl Session {
-    fn prepare(
-        host: &Host,
-        source: &Bundle,
-        wake: async_channel::Sender<()>,
-        previous: Option<&Runtime>,
-    ) -> Result<Prepared> {
-        let vm = Vm::new(host, source).map_err(|error| source.diagnostic(error))?;
-        if let Some(old) = previous {
-            let from = &old.session.vm;
-            from.reset();
-            let saved: Table = from.app.get::<Function>("export_state")?.call(())?;
-            let saved: serde_json::Value = from.lua.from_value(Value::Table(saved))?;
-            vm.app
-                .get::<Function>("import_state")?
-                .call::<()>(vm.lua.to_value(&saved)?)?;
-        }
-        let mut session = Self {
-            vm,
-            cache: SnapshotCache::default(),
-            tasks: Scheduler::new(wake),
-            page: 0,
-            mounted: false,
-        };
-        let (mut frame, commands) = session.transact(None, |_| Ok(()))?;
-        if let Some(old) = previous {
-            frame.scope = old.frame.scope + 1;
-            frame.revision = old.frame.revision + 1;
-        }
-        Ok((session, frame, commands))
-    }
-
-    fn transact(
-        &mut self,
-        previous: Option<&Frame>,
-        run: impl FnOnce(&Vm) -> mlua::Result<()>,
-    ) -> Result<(Frame, Vec<Command>)> {
-        let vm = &self.vm;
-        let app = &vm.app;
-        vm.reset();
-        app.get::<Function>("begin")?.call::<()>(())?;
-        vm.commands.begin();
-        let candidate = (|| -> mlua::Result<_> {
-            run(vm)?;
-            let advance = app.get::<Function>("advance")?;
-            let resolve = app.get::<Function>("snapshot")?;
-            let cacheable = app.get::<Function>("is_snapshot_cacheable")?;
-            let mut cache = self.cache.clone();
-            let mut stats = Stats::default();
-            for _ in 0..16 {
-                let (tree, route, title, page, renders): Resolved = resolve.call(())?;
-                let page = page.unwrap_or_default();
-                let root = parse_snapshot(tree, Some(cacheable.clone()), &mut cache)?;
-                stats.passes += 1;
-                stats.rendered_components += renders;
-                stats.nodes = cache.len();
-                stats.reused = cache.reused;
-                let width = number(app, "width", 800.)?;
-                let height = number(app, "height", 600.)?;
-                if width <= 0. || height <= 0. {
-                    return Err(mlua::Error::runtime("invalid window size"));
-                }
-                if advance.call::<bool>(())? {
-                    continue;
-                }
-                let frame = Frame {
-                    root,
-                    route,
-                    title: title.unwrap_or(app.get("title")?),
-                    width,
-                    height,
-                    revision: previous.map_or(1, |p| p.revision + 1),
-                    scope: previous.map_or(1, |p| p.scope + u64::from(page != self.page)),
-                    stats,
-                };
-                let commands = vm.commands.take();
-                self.tasks.validate(&commands)?;
-                app.get::<Function>("finish")?.call::<()>(())?;
-                return Ok((frame, cache, page, commands));
-            }
-            Err(mlua::Error::runtime(
-                "component lifecycle did not stabilize",
-            ))
-        })();
-        match candidate {
-            Ok((frame, cache, page, commands)) => {
-                self.cache = cache;
-                self.mounted = true;
-                self.page = page;
-                Ok((frame, commands))
-            }
-            Err(error) => {
-                vm.reset();
-                vm.commands.begin();
-                let cleanup = app.get::<Function>("rollback")?.call::<String>(());
-                vm.commands.take();
-                let cleanup = cleanup?;
-                if cleanup.is_empty() {
-                    Err(vm.bundle.diagnostic(error))
-                } else {
-                    Err(vm
-                        .bundle
-                        .diagnostic(format!("{error}\nRollback: {cleanup}")))
-                }
-            }
-        }
-    }
-
-    fn dispose(&mut self) -> Result<()> {
-        if !std::mem::take(&mut self.mounted) {
-            return Ok(());
-        }
-        self.tasks.clear();
-        self.vm.reset();
-        self.vm.commands.begin();
-        let cleanup = self.vm.app.get::<Function>("dispose")?.call::<String>(());
-        for command in self.vm.commands.take() {
-            if let Command::Effect(effect) = command {
-                effect()
-            }
-        }
-        let errors = cleanup?;
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(Error::new(errors))
-        }
-    }
-}
-
-/// One application, one VM. Own on the UI thread. Loading mounts the first frame.
+/// One UI-thread owner, one application and optional isolated module VMs.
+/// Renderers receive a single immutable frame and dispatch its qualified IDs.
 pub struct Runtime {
     host: Host,
-    session: Session,
+    primary: Instance,
+    modules: Modules,
     frame: Frame,
-    wake: async_channel::Sender<()>,
+    workers: Workers,
     updates: async_channel::Receiver<()>,
 }
 
@@ -161,22 +23,26 @@ impl Runtime {
         Host::new().load(source)
     }
 
-    pub(crate) fn build(host: Host, source: &Bundle) -> Result<Self> {
+    pub(crate) fn build(host: Host, source: &Bundle, desired: Vec<Module>) -> Result<Self> {
         let (wake, updates) = async_channel::bounded(1);
-        let (mut session, frame, commands) = Session::prepare(&host, source, wake.clone(), None)?;
-        session.tasks.commit(commands);
-        Ok(Self {
+        let workers = Workers::new(wake);
+        let root = Session::prepare(&host, source, &workers, String::new(), None)?;
+        let mut modules = Modules::default();
+        let plan = modules.plan(&host, &workers, root.frame(), desired, true, None)?;
+        let primary = root.activate();
+        modules.commit(plan, |_| {});
+        let mut frame = primary.frame.clone();
+        frame.revision = 0;
+        let mut runtime = Self {
             host,
-            session,
+            primary,
+            modules,
             frame,
-            wake,
+            workers,
             updates,
-        })
-    }
-
-    /// Current size of the VM heap, excluding renderer and host allocations.
-    pub fn memory_bytes(&self) -> usize {
-        self.session.vm.lua.used_memory()
+        };
+        runtime.publish(u32::MAX);
+        Ok(runtime)
     }
 
     pub fn frame(&self) -> &Frame {
@@ -185,28 +51,164 @@ impl Runtime {
     pub fn render<R: Renderer>(&self, renderer: &mut R) -> R::Output {
         renderer.present(&self.frame)
     }
+    pub fn updates(&self) -> Updates {
+        Updates(self.updates.clone())
+    }
+    pub fn modules(&self) -> impl Iterator<Item = &Module> {
+        self.modules.items.iter().map(|m| &m.spec)
+    }
+    pub fn is_mounted(&self, name: &str) -> bool {
+        self.modules.active(name).is_some()
+    }
 
-    fn update(&mut self, run: impl FnOnce(&Vm) -> mlua::Result<()>) -> Result<()> {
-        let (frame, commands) = self.session.transact(Some(&self.frame), run)?;
+    fn instances(&self) -> impl Iterator<Item = &Instance> {
+        std::iter::once(&self.primary).chain(
+            self.modules
+                .items
+                .iter()
+                .filter_map(|m| m.instance.as_ref()),
+        )
+    }
+    fn instance(&self, index: usize) -> Option<&Instance> {
+        if index == 0 {
+            Some(&self.primary)
+        } else {
+            self.modules.items[index - 1].instance.as_ref()
+        }
+    }
+
+    /// Total size of all VM heaps, excluding renderer and host allocations.
+    pub fn memory_bytes(&self) -> usize {
+        self.instances()
+            .map(|a| a.session.vm.lua.used_memory())
+            .sum()
+    }
+    pub fn resources(&self) -> ResourceCounts {
+        let mut result = ResourceCounts::default();
+        for instance in self.instances() {
+            let tasks = &instance.session.tasks;
+            let current = tasks.resources.counts(tasks.len());
+            result.tasks += current.tasks;
+            result.timers += current.timers;
+            result.listeners += current.listeners;
+            result.guards += current.guards;
+        }
+        result
+    }
+    pub fn pending_tasks(&self) -> usize {
+        let counts = self.resources();
+        counts.tasks + counts.timers
+    }
+
+    /// Get a generation-qualified control id. Do not cache it across reloads.
+    pub fn module_id(&self, name: &str, local: &str) -> Option<String> {
+        let a = self.modules.active(name)?;
+        let id = format!("{}{local}", a.session.prefix());
+        a.frame.find(&id).map(|n| n.id.clone())
+    }
+    pub fn dispatch_module(&mut self, name: &str, id: &str, event: Event) -> Result<()> {
+        let id = self
+            .module_id(name, id)
+            .ok_or_else(|| Error::new(format!("unknown module control: {name}/{id}")))?;
+        self.dispatch(&id, event)
+    }
+
+    fn publish(&mut self, changed: u32) {
+        let mut frame = self.primary.frame.clone();
+        let mut stats = Stats::default();
+        let mut accumulate = |i: usize, snapshot: &Frame| {
+            let s = snapshot.stats;
+            stats.nodes += s.nodes;
+            if changed & (1 << i) != 0 {
+                stats.rendered_components += s.rendered_components;
+                stats.passes += s.passes;
+                stats.reused += s.reused;
+            } else {
+                stats.reused += s.nodes;
+            }
+        };
+        accumulate(0, &self.primary.frame);
+        for (index, item) in self.modules.items.iter().enumerate() {
+            if let Some(instance) = &item.instance {
+                accumulate(index + 1, &instance.frame);
+            }
+        }
+        frame.stats = stats;
+        frame.root = self.modules.compose(&frame.root);
+        frame.revision = self.frame.revision + 1;
         self.frame = frame;
-        self.session.tasks.commit(commands);
+    }
+
+    fn update(&mut self, index: usize, run: impl FnOnce(&Vm) -> mlua::Result<()>) -> Result<()> {
+        let mut changed = 1 << index;
+        if index == 0 {
+            let mut visibility = None;
+            let (frame, commands) =
+                self.primary
+                    .session
+                    .transact(Some(&self.primary.frame), run, |new_frame| {
+                        visibility =
+                            self.modules
+                                .visibility(&self.host, &self.workers, new_frame)?;
+                        Ok(())
+                    })?;
+            self.primary.frame = frame;
+            self.primary.session.tasks.commit(commands);
+            if let Some(plan) = visibility {
+                changed |= plan.rendered();
+                if let Some(warning) = self.modules.commit(plan, |_| {}) {
+                    eprintln!("Module cleanup: {warning}");
+                }
+            }
+        } else {
+            let slot = &mut self.modules.items[index - 1];
+            let instance = slot
+                .instance
+                .as_mut()
+                .ok_or_else(|| Error::new("inactive module"))?;
+            let (frame, commands) = instance
+                .session
+                .transact(Some(&instance.frame), run, |_| Ok(()))
+                .map_err(|e| Error::new(format!("module {}: {e}", slot.spec.id())))?;
+            instance.frame = frame;
+            instance.session.tasks.commit(commands);
+        }
+        self.publish(changed);
         Ok(())
     }
 
     pub fn dispatch(&mut self, id: &str, event: Event) -> Result<()> {
-        let node = self
-            .frame
-            .find(id)
-            .ok_or_else(|| Error::new(format!("unknown control: {id}")))?;
-        let (tag, value) = event_value(&self.session.vm.lua, node, event)?;
-        self.update(|vm| {
+        let unknown = || Error::new(format!("unknown control: {id}"));
+        let (index, local) = if let Some(rest) = id.strip_prefix("@module/") {
+            let (name, _) = rest.split_once('/').ok_or_else(unknown)?;
+            let i = self
+                .modules
+                .items
+                .iter()
+                .position(|m| m.spec.id() == name)
+                .ok_or_else(unknown)?;
+            let instance = self.modules.items[i]
+                .instance
+                .as_ref()
+                .ok_or_else(unknown)?;
+            (
+                i + 1,
+                id.strip_prefix(&instance.session.prefix())
+                    .ok_or_else(unknown)?,
+            )
+        } else {
+            (0, id)
+        };
+        let instance = self.instance(index).ok_or_else(unknown)?;
+        let node = instance.frame.find(id).ok_or_else(unknown)?;
+        let (tag, value) = event_value(&instance.session.vm.lua, node, event)?;
+        self.update(index, |vm| {
             vm.app
                 .get::<Function>("dispatch")?
-                .call::<()>((id, tag, value))
+                .call::<()>((local, tag, value))
         })
     }
 
-    /// Returns false if the chord has no enabled target.
     pub fn shortcut(&mut self, chord: &str) -> Result<bool> {
         let Some(id) = self.frame.shortcut(chord).map(str::to_owned) else {
             return Ok(false);
@@ -215,110 +217,183 @@ impl Runtime {
         Ok(true)
     }
 
-    pub fn pending_tasks(&self) -> usize {
-        self.session.tasks.len()
-    }
-    pub fn updates(&self) -> Updates {
-        Updates(self.updates.clone())
+    /// Deliver one host event in owner/key order. Each VM is an independent
+    /// transaction. A failing VM cannot prevent delivery to other subscribers.
+    pub fn emit(&mut self, topic: &str, payload: impl serde::Serialize) -> Result<usize> {
+        self.host.check_event(topic)?;
+        let mut count = 0;
+        let mut errors = Vec::new();
+        for index in 0..=self.modules.items.len() {
+            let Some(instance) = self.instance(index) else {
+                continue;
+            };
+            let listeners = instance.session.tasks.resources.listeners(topic);
+            if listeners.is_empty() {
+                continue;
+            }
+            let length = listeners.len();
+            let result = self.update(index, |vm| {
+                let complete = vm.app.get::<Function>("complete")?;
+                for (owner, cb) in listeners {
+                    complete.call::<()>((owner, cb, vm.lua.to_value(&payload)?, Value::Nil))?;
+                }
+                Ok(())
+            });
+            match result {
+                Ok(()) => count += length,
+                Err(e) => errors.push(e.to_string()),
+            }
+        }
+        if errors.is_empty() {
+            Ok(count)
+        } else {
+            Err(Error::new(errors.join("\n")))
+        }
     }
 
-    /// Drain at most one queue's worth of results. No busy polling is needed
-    /// in a native renderer. Await updates().changed() between drains.
+    /// Drain up to one queue of callbacks, in round-robin order across VMs.
     pub fn poll(&mut self) -> Result<usize> {
         let mut count = 0;
         while count < CAPACITY {
-            let Some((token, callback, result)) = self.session.tasks.take_ready() else {
-                break;
-            };
-            let delivered = self.update(|vm| {
-                let (value, error) = match result {
-                    Ok(value) => (vm.lua.to_value(&value)?, None),
-                    Err(err) => (Value::Nil, Some(err.to_string())),
+            let before = count;
+            for index in 0..=self.modules.items.len() {
+                let instance = if index == 0 {
+                    &mut self.primary
+                } else if let Some(module) = &mut self.modules.items[index - 1].instance {
+                    module
+                } else {
+                    continue;
                 };
-                vm.app
-                    .get::<Function>("complete")?
-                    .call::<()>((token, callback, value, error))
-            });
-            if let Err(err) = delivered {
-                let _ = self.wake.try_send(());
-                return Err(err);
+                let Some((token, callback, result)) = instance.session.tasks.take_ready() else {
+                    continue;
+                };
+                if let Err(error) = self.update(index, |vm| {
+                    let (value, error) = match result {
+                        Ok(value) => (vm.lua.to_value(&value)?, None),
+                        Err(err) => (Value::Nil, Some(err.to_string())),
+                    };
+                    vm.app
+                        .get::<Function>("complete")?
+                        .call::<()>((token, callback, value, error))
+                }) {
+                    let _ = self.workers.wake.try_send(());
+                    return Err(error);
+                }
+                count += 1;
+                if count == CAPACITY {
+                    break;
+                }
             }
-            count += 1;
+            if count == before {
+                break;
+            }
         }
         if count == CAPACITY {
-            let _ = self.wake.try_send(());
+            let _ = self.workers.wake.try_send(());
         }
         Ok(count)
     }
 
-    /// Stage a new VM and migrate matching named scalar states. A failed stage
-    /// keeps the old application live. Cleanup errors after a successful swap
-    /// are returned separately so a caller never retries a committed swap.
+    /// A failed stage keeps the old application live. A cleanup error after
+    /// committing a successful change is returned separately as a warning.
     pub fn reload(&mut self, source: &str) -> Result<Option<Error>> {
         self.reload_bundle(Bundle::single(source)?)
     }
-
     pub fn reload_bundle(&mut self, bundle: Bundle) -> Result<Option<Error>> {
-        let (mut session, frame, commands) =
-            Session::prepare(&self.host, &bundle, self.wake.clone(), Some(self))?;
-        let cleanup = self.session.dispose().err();
-        // Keep a single concurrency budget across generations. Disposal drops
-        // every old callback, while cancelled workers may still be finishing.
-        // Their replies free slots without ever entering the fresh VM.
-        std::mem::swap(&mut self.session.tasks, &mut session.tasks);
-        self.session = session;
-        self.frame = frame;
-        self.session.tasks.commit(commands);
-        Ok(cleanup)
+        self.apply(Some(bundle), self.modules.descriptors(), None)
     }
 
-    /// Explicit teardown reports hook failures. Drop is also sufficient.
+    pub fn mount_module(&mut self, module: Module) -> Result<()> {
+        let mut desired = self.modules.descriptors();
+        desired.push(module);
+        self.apply(None, desired, None)?;
+        Ok(())
+    }
+    pub fn reload_module(&mut self, name: &str, bundle: Bundle) -> Result<Option<Error>> {
+        let mut desired = self.modules.descriptors();
+        let module = desired
+            .iter_mut()
+            .find(|m| m.id() == name)
+            .ok_or_else(|| Error::new(format!("unknown module: {name}")))?;
+        *module = module.clone().with_bundle(bundle);
+        self.apply(None, desired, Some(name))
+    }
+    pub fn unmount_module(&mut self, name: &str) -> Result<Option<Error>> {
+        let mut desired = self.modules.descriptors();
+        let index = desired
+            .iter()
+            .position(|m| m.id() == name)
+            .ok_or_else(|| Error::new(format!("unknown module: {name}")))?;
+        desired.remove(index);
+        self.apply(None, desired, None)
+    }
+
+    /// Atomically reconcile the application's entire ordered module list.
+    /// Unchanged bundles keep their VMs and resource ownership.
+    pub fn reconcile(
+        &mut self,
+        root: Option<Bundle>,
+        modules: Vec<Module>,
+    ) -> Result<Option<Error>> {
+        let root = root.filter(|b| *b != self.primary.session.vm.bundle);
+        if root.is_none() && self.modules().eq(modules.iter()) {
+            return Ok(None);
+        }
+        self.apply(root, modules, None)
+    }
+
+    fn apply(
+        &mut self,
+        root: Option<Bundle>,
+        modules: Vec<Module>,
+        force: Option<&str>,
+    ) -> Result<Option<Error>> {
+        let prepared = root
+            .map(|bundle| {
+                Session::prepare(
+                    &self.host,
+                    &bundle,
+                    &self.workers,
+                    String::new(),
+                    Some(&self.primary),
+                )
+            })
+            .transpose()?;
+        let frame = prepared.as_ref().map_or(&self.primary.frame, |p| p.frame());
+        let plan = self
+            .modules
+            .plan(&self.host, &self.workers, frame, modules, true, force)?;
+        let changed = plan.rendered() | u32::from(prepared.is_some());
+        let warning = self.modules.commit(plan, |warnings| {
+            if let Some(new) = prepared {
+                if let Err(error) = self.primary.session.dispose() {
+                    warnings.push(error.to_string());
+                }
+                self.primary = new.activate();
+            }
+        });
+        self.publish(changed);
+        Ok(warning)
+    }
+
+    fn dispose(&mut self) -> Result<()> {
+        self.workers.wake.close();
+        let error = self.modules.clear(|warnings| {
+            if let Err(e) = self.primary.session.dispose() {
+                warnings.push(e.to_string());
+            }
+        });
+        error.map_or(Ok(()), Err)
+    }
     pub fn unmount(mut self) -> Result<()> {
-        self.session.dispose()
+        self.dispose()
     }
 }
 
 impl Drop for Runtime {
     fn drop(&mut self) {
-        if let Err(error) = self.session.dispose() {
+        if let Err(error) = self.dispose() {
             eprintln!("UI cleanup: {error}");
         }
-        self.wake.close();
-    }
-}
-
-fn event_value(lua: &Lua, node: &Node, event: Event) -> Result<(&'static str, Value)> {
-    if node.disabled {
-        return Err(Error::new(format!("disabled control: {}", node.id)));
-    }
-    match event {
-        Event::Press if node.is_button() => Ok(("press", Value::Nil)),
-        Event::Text(value)
-            if node.kind == "Input" && (node.multiline || !value.contains(['\n', '\r'])) =>
-        {
-            Ok(("change", Value::String(lua.create_string(value)?)))
-        }
-        Event::Submit if node.kind == "Input" => {
-            Ok(("submit", Value::String(lua.create_string(&node.text)?)))
-        }
-        Event::Value(n) if node.kind == "Slider" && (node.min..=node.max).contains(&n) => {
-            Ok(("change", Value::Number(n.into())))
-        }
-        Event::Row { index, key }
-            if node
-                .grid
-                .as_ref()
-                .and_then(|g| g.source.get(index))
-                .is_some_and(|row| row.key == key) =>
-        {
-            let row = lua.create_table()?;
-            row.set("index", index + 1)?;
-            row.set("key", key)?;
-            Ok(("row", Value::Table(row)))
-        }
-        _ => Err(Error::new(format!(
-            "invalid event for {} {}",
-            node.kind, node.id
-        ))),
     }
 }

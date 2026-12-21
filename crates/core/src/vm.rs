@@ -30,6 +30,7 @@ pub(crate) struct Vm {
     pub lua: Lua,
     pub app: Table,
     pub bundle: Bundle,
+    pub restricted: bool,
     pub commands: Commands,
     ticks: Rc<Cell<u32>>,
 }
@@ -44,7 +45,8 @@ impl Vm {
             StdLib::TABLE | StdLib::MATH | StdLib::STRING | StdLib::UTF8,
             mlua::LuaOptions::default(),
         )?;
-        lua.set_memory_limit(64 * 1024 * 1024)?;
+        let restricted = host.restricted;
+        lua.set_memory_limit(if restricted { 16 } else { 64 } * 1024 * 1024)?;
         let ticks = Rc::new(Cell::new(0u32));
         let count = ticks.clone();
         lua.set_interrupt(move |_| {
@@ -76,9 +78,11 @@ impl Vm {
             "table",
             "utf8",
             "bit32",
-            "print",
         ] {
             env.raw_set(key, lua.globals().get::<Value>(key)?)?;
+        }
+        if !restricted {
+            env.raw_set("print", lua.globals().get::<Value>("print")?)?;
         }
         let modules = lua.create_table()?;
         let loaded = modules.clone();
@@ -126,6 +130,7 @@ impl Vm {
             lua,
             app,
             bundle: bundle.clone(),
+            restricted,
             commands,
             ticks,
         })

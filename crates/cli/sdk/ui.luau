@@ -66,6 +66,7 @@ type UI = {
     Button: Control, Tab: Control, Input: Control, TextArea: Control, Slider: Control, Progress: Control,
     Toggle: Control, Checkbox: Control, Canvas: Control, Group: Control, Circle: Control,
     Rect: Control, Path: Control, Table: Control, VirtualList: Control,
+    Slot: ({id: string, style: Style?, label: string?}) -> Node,
     Spacer: () -> Node, Divider: () -> Node,
 }
 return (nil :: any) :: UI

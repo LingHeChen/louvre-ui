@@ -4,6 +4,9 @@ type Host = {
     call: (string, any?) -> any,
     action: (string, any?) -> (),
     task: (string, string, any, (any, string?) -> ()) -> (),
+    after: (string, number, () -> ()) -> (),
+    listen: (string, string, (any) -> ()) -> (),
+    acquire: (string, string, any?) -> (),
     cancel: (string) -> (),
 }
 return (nil :: any) :: Host

@@ -1,5 +1,6 @@
 use crate::{
     Bundle, Cancellation, Error, Result, Rows, Runtime,
+    resources::{Acquire, Request},
     tasks::{Command, Key, Owner, Work},
 };
 use mlua::{Function, Lua, LuaSerdeExt, Table, Value};
@@ -8,6 +9,7 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 type Call = dyn Fn(&Lua, Value) -> mlua::Result<Value>;
 type Action = dyn Fn(&Lua, Value) -> mlua::Result<Box<dyn FnOnce()>>;
+type Resource = dyn Fn(&Lua, Value) -> mlua::Result<Acquire>;
 type Task = dyn Fn(&Lua, Value) -> mlua::Result<Work>;
 
 #[derive(Clone)]
@@ -15,12 +17,17 @@ enum Capability {
     Query(Rc<Call>),
     Action(Rc<Action>),
     Task(Rc<Task>),
+    Resource(Rc<Resource>),
+    Event,
 }
 
 /// The only capabilities visible to an application are explicitly registered.
 /// Names are unique across calls, actions, row sources and tasks.
 #[derive(Default, Clone)]
-pub struct Host(HashMap<String, Capability>);
+pub struct Host {
+    capabilities: HashMap<String, Capability>,
+    pub(crate) restricted: bool,
+}
 
 impl Host {
     pub fn new() -> Self {
@@ -28,10 +35,10 @@ impl Host {
     }
 
     fn insert(&mut self, name: &str, capability: Capability) -> Result<()> {
-        if name.trim().is_empty() || self.0.contains_key(name) {
+        if name.trim().is_empty() || self.capabilities.contains_key(name) {
             return Err(Error::new(format!("empty or duplicate capability: {name}")));
         }
-        self.0.insert(name.into(), capability);
+        self.capabilities.insert(name.into(), capability);
         Ok(())
     }
 
@@ -116,12 +123,67 @@ impl Host {
         )
     }
 
+    /// Declare an event source. Only scripts with this grant may subscribe.
+    pub fn register_event(&mut self, name: &str) -> Result<()> {
+        self.insert(name, Capability::Event)
+    }
+
+    pub(crate) fn check_event(&self, name: &str) -> Result<()> {
+        if !matches!(self.capabilities.get(name), Some(Capability::Event)) {
+            return Err(Error::new(format!("unknown host event: {name}")));
+        }
+        Ok(())
+    }
+
+    /// Preparation must be pure. The returned factory runs once at commit.
+    /// Its guard is dropped on key replacement, cancellation or owner teardown.
+    pub fn register_resource<T, F, G>(
+        &mut self,
+        name: &str,
+        prepare: impl Fn(T) -> Result<F> + 'static,
+    ) -> Result<()>
+    where
+        T: DeserializeOwned + 'static,
+        F: FnOnce() -> G + 'static,
+        G: 'static,
+    {
+        self.insert(
+            name,
+            Capability::Resource(Rc::new(move |lua, arg| {
+                let factory = prepare(lua.from_value(arg)?).map_err(mlua::Error::external)?;
+                Ok(Box::new(move || Box::new(factory())))
+            })),
+        )
+    }
+
+    /// Narrow the host to an explicit allowlist. A restricted host cannot
+    /// restore a withheld registration or reference a local image path.
+    pub fn restricted<'a>(&self, grants: impl IntoIterator<Item = &'a str>) -> Result<Self> {
+        let mut host = Self {
+            restricted: true,
+            ..Self::default()
+        };
+        for name in grants {
+            let cap = self
+                .capabilities
+                .get(name)
+                .ok_or_else(|| Error::new(format!("unknown host capability: {name}")))?;
+            host.insert(name, cap.clone())?;
+        }
+        Ok(host)
+    }
+
     pub fn load(&self, source: &str) -> Result<Runtime> {
         self.load_bundle(Bundle::single(source)?)
     }
 
     pub fn load_bundle(&self, bundle: Bundle) -> Result<Runtime> {
-        Runtime::build(self.clone(), &bundle)
+        self.load_project(bundle, Vec::new())
+    }
+
+    /// Stage the root and every contribution before activating any effects.
+    pub fn load_project(&self, bundle: Bundle, modules: Vec<crate::Module>) -> Result<Runtime> {
+        Runtime::build(self.clone(), &bundle, modules)
     }
 
     pub(crate) fn install(&self, lua: &Lua, commands: &Commands) -> mlua::Result<Table> {
@@ -130,7 +192,7 @@ impl Host {
         bridge.set(
             "call",
             lua.create_function(move |lua, (name, arg): (String, Value)| {
-                let Some(Capability::Query(call)) = host.0.get(&name) else {
+                let Some(Capability::Query(call)) = host.capabilities.get(&name) else {
                     return Err(mlua::Error::runtime(format!("unknown host call: {name}")));
                 };
                 call(lua, arg)
@@ -141,7 +203,7 @@ impl Host {
         bridge.set(
             "action",
             lua.create_function(move |lua, (name, arg): (String, Value)| {
-                let Some(Capability::Action(prepare)) = host.0.get(&name) else {
+                let Some(Capability::Action(prepare)) = host.capabilities.get(&name) else {
                     return Err(mlua::Error::runtime(format!("unknown host action: {name}")));
                 };
                 queue.push(Command::Effect(prepare(lua, arg)?))
@@ -160,7 +222,7 @@ impl Host {
                     Value,
                     Function,
                 )| {
-                    let Some(Capability::Task(prepare)) = host.0.get(&name) else {
+                    let Some(Capability::Task(prepare)) = host.capabilities.get(&name) else {
                         return Err(mlua::Error::runtime(format!("unknown host task: {name}")));
                     };
                     if key.is_empty() {
@@ -170,6 +232,52 @@ impl Host {
                         Key(owner, key),
                         prepare(lua, arg)?,
                         callback,
+                    ))
+                },
+            )?,
+        )?;
+        let queue = commands.clone();
+        bridge.set(
+            "after",
+            lua.create_function(
+                move |_, (owner, key, delay, done): (Owner, String, f64, Function)| {
+                    if !(1.0..=86_400_000.0).contains(&delay) || delay.fract() != 0. {
+                        return Err(mlua::Error::runtime(
+                            "timer delay must be 1..86400000 whole milliseconds",
+                        ));
+                    }
+                    queue.push(Command::Hold(
+                        Key(owner, key),
+                        Request::After(std::time::Duration::from_millis(delay as u64), done),
+                    ))
+                },
+            )?,
+        )?;
+        let host = self.clone();
+        let queue = commands.clone();
+        bridge.set(
+            "listen",
+            lua.create_function(
+                move |_, (owner, key, name, done): (Owner, String, String, Function)| {
+                    host.check_event(&name).map_err(mlua::Error::external)?;
+                    queue.push(Command::Hold(Key(owner, key), Request::Listen(name, done)))
+                },
+            )?,
+        )?;
+        let host = self.clone();
+        let queue = commands.clone();
+        bridge.set(
+            "acquire",
+            lua.create_function(
+                move |lua, (owner, key, name, arg): (Owner, String, String, Value)| {
+                    let Some(Capability::Resource(prepare)) = host.capabilities.get(&name) else {
+                        return Err(mlua::Error::runtime(format!(
+                            "unknown host resource: {name}"
+                        )));
+                    };
+                    queue.push(Command::Hold(
+                        Key(owner, key),
+                        Request::Acquire(prepare(lua, arg)?),
                     ))
                 },
             )?,
@@ -199,6 +307,14 @@ impl Commands {
         let active = queue
             .as_mut()
             .ok_or_else(|| mlua::Error::runtime("outside UI transaction"))?;
+        if let Command::Start(key, ..) | Command::Hold(key, ..) | Command::Cancel(key) = &command
+            && (key.1.is_empty() || key.1.len() > 256)
+        {
+            return Err(mlua::Error::runtime("invalid resource key"));
+        }
+        if active.len() >= 512 && !matches!(command, Command::Release(_)) {
+            return Err(mlua::Error::runtime("too many commands in one transaction"));
+        }
         active.push(command);
         Ok(())
     }

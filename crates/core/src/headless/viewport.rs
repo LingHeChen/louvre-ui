@@ -31,7 +31,7 @@ impl Headless {
     pub(super) fn hit(&self, x: f32, y: f32) -> Option<String> {
         fn descend(s: &Headless, node: &Node, x: f32, y: f32) -> Option<String> {
             let bounds = s.bounds(&node.id)?;
-            if node.style.scroll && !bounds.contains(x, y) {
+            if (node.style.scroll || node.slot) && !bounds.contains(x, y) {
                 return None;
             }
             node.children

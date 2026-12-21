@@ -81,6 +81,7 @@ impl RenderNode for Node {
         // These containers have no event state or scroll offsets. Compile their
         // style once, then let Slot lay out and paint the children directly.
         if self.kind != "Div"
+            || self.slot
             || !self.has_slots
             || self.style.scroll
             || self.style.opacity != 1.

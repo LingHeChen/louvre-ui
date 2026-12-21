@@ -129,6 +129,8 @@ impl SnapshotCache {
     }
 }
 struct SnapshotParser<'a> {
+    namespace: &'a str,
+    restricted: bool,
     cache: &'a [Entry],
     pending: Vec<Entry>,
     cacheable: Option<Function>,
@@ -152,7 +154,13 @@ impl SnapshotParser<'_> {
         let Some(id) = t.get::<Option<mlua::LuaString>>("id")? else {
             return Ok(None);
         };
-        if old.is_some_and(|entry| entry.node.id.as_bytes() == &*id.as_bytes()) {
+        if old.is_some_and(|entry| {
+            entry
+                .node
+                .id
+                .strip_prefix(self.namespace)
+                .is_some_and(|s| s.as_bytes() == &*id.as_bytes())
+        }) {
             return Ok(None);
         }
         let positions = self.positions.get_or_insert_with(|| {
@@ -234,8 +242,24 @@ fn parse_node(
         )));
     }
     let explicit = t.get::<Option<String>>("id")?;
+    let slot = t.raw_get::<Option<bool>>("__slot")?.unwrap_or(false);
+    if slot
+        && (kind != "Div" || explicit.is_none() || t.raw_len() != 0 || !parser.namespace.is_empty())
+    {
+        return Err(mlua::Error::runtime(
+            "Slot requires an explicit id and no children in the host",
+        ));
+    }
     let mut movable = explicit.is_some();
     let id = explicit.unwrap_or_else(|| format!("node-{}", start + 1));
+    if id.starts_with("@module/") {
+        return Err(mlua::Error::runtime("reserved @module/ identifier"));
+    }
+    let id = if parser.namespace.is_empty() {
+        id
+    } else {
+        format!("{}{id}", parser.namespace)
+    };
     parser.ids_changed |= parser
         .cache
         .get(start)
@@ -316,19 +340,34 @@ fn parse_node(
         } else {
             number(&t, "value", 0.)?
         },
-        has_slots: matches!(
-            kind.as_str(),
-            "Div" | "Button" | "Toggle" | "Checkbox" | "Tab"
-        ) && children
-            .iter()
-            .any(|child| child.has_slots || !child.component_keys.is_empty()),
+        slot,
+        contains_slot: slot || children.iter().any(|node| node.contains_slot),
+        has_slots: slot
+            || matches!(
+                kind.as_str(),
+                "Div" | "Button" | "Toggle" | "Checkbox" | "Tab"
+            ) && children
+                .iter()
+                .any(|child| child.has_slots || !child.component_keys.is_empty()),
         kind,
         id,
-        component_keys: t
-            .get::<Option<Table>>("__component_keys")?
-            .map(|keys| keys.sequence_values::<String>().collect())
-            .transpose()?
-            .unwrap_or_default(),
+        component_keys: {
+            let mut keys = Vec::new();
+            if let Some(components) = t.get::<Option<Table>>("__component_keys")? {
+                for component in components.sequence_values::<String>() {
+                    let key = component?;
+                    if key.starts_with("@module/") {
+                        return Err(mlua::Error::runtime("reserved component key"));
+                    }
+                    keys.push(if parser.namespace.is_empty() {
+                        key
+                    } else {
+                        format!("{}{key}", parser.namespace)
+                    });
+                }
+            }
+            keys
+        },
         style,
         src: t.get::<Option<String>>("src")?.unwrap_or_default(),
         min: number(&t, "min", 0.)?,
@@ -349,6 +388,12 @@ fn parse_node(
         animation,
         children,
     };
+    if parser.restricted && (n.kind == "Image" || n.autofocus || n.shortcut.is_some()) {
+        return Err(mlua::Error::runtime(format!(
+            "sandbox denied local image, autofocus or global shortcut: {}",
+            n.id
+        )));
+    }
     parser.shortcuts_changed |= n.shortcut.is_some()
         && parser
             .cache
@@ -397,6 +442,8 @@ pub(crate) fn parse_snapshot(
     table: Table,
     cacheable: Option<Function>,
     cache: &mut SnapshotCache,
+    restricted: bool,
+    namespace: &str,
 ) -> mlua::Result<Rc<Node>> {
     if let Some(Some(entry)) = cache.nodes.first()
         && entry._table.to_pointer() == table.to_pointer()
@@ -405,6 +452,8 @@ pub(crate) fn parse_snapshot(
         return Ok(entry.node.clone());
     }
     let mut parser = SnapshotParser {
+        restricted,
+        namespace,
         cache: &cache.nodes,
         pending: Vec::with_capacity(cache.nodes.len()),
         cacheable,

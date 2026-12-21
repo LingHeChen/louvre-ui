@@ -19,6 +19,9 @@ type Bridge = {
     location: (() -> string?)?,
     call: (string, any?) -> any, action: (string, any?) -> (),
     task: (number,string,string,any,(any,string?)->()) -> (),
+    after: (number,string,number,() -> ()) -> (),
+    listen: (number,string,string,(any) -> ()) -> (),
+    acquire: (number,string,string,any?) -> (),
     cancel: (number,string) -> (), release: (number) -> (),
 }
 local bridge: Bridge = ...
@@ -58,6 +61,15 @@ local host = {
     end,
     task = function(key: string, name: string, argument: any, done: (any, string?) -> ())
         bridge.task(current(), key, name, argument, done)
+    end,
+    after = function(key: string, ms: number, done: () -> ())
+        bridge.after(current(), key, ms, done)
+    end,
+    listen = function(key: string, topic: string, done: (any) -> ())
+        bridge.listen(current(), key, topic, done)
+    end,
+    acquire = function(key: string, name: string, argument: any?)
+        bridge.acquire(current(), key, name, argument)
     end,
     cancel = function(key: string)
         bridge.cancel(current(), key)
@@ -113,6 +125,11 @@ local function container(props: Node?, direction: string): Node
 end
 function ui.Column(props: Node?): Node return container(props, "column") end
 function ui.Row(props: Node?): Node return container(props, "row") end
+function ui.Slot(props: Node): Node
+    local node = ui.Div(props)
+    node.__slot = true
+    return node
+end
 function ui.Scroll(props: Node): Node
     local node = ui.Column(props)
     node.style.overflow = "scroll"
