@@ -1,0 +1,23 @@
+[package]
+name = "luau-ui-gpui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "GPUI desktop renderer for Luau UI"
+
+[dependencies]
+luau-ui.workspace = true
+gpui = { version = "=0.2.2", default-features = false, features = ["font-kit", "wayland", "x11", "windows-manifest"] }
+async-channel.workspace = true
+unicode-segmentation.workspace = true
+raw-window-handle = "0.6"
+accesskit = "0.21"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+accesskit_macos = "0.22"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+accesskit_windows = "0.29"
+
+[dev-dependencies]
+gpui = { version = "=0.2.2", default-features = false, features = ["test-support", "font-kit"] }

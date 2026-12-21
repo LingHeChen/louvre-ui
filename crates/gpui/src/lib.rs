@@ -1,0 +1,356 @@
+//! Native renderer for luau-ui. All GPUI types are private to this crate.
+mod accessibility;
+mod animation;
+mod controls;
+mod input;
+mod label;
+mod render;
+mod table;
+
+use animation::{advance_local, animation_active_local, animation_value, paint};
+use gpui::{
+    AnyElement, App, Application, Bounds, BoxShadow, Context, FontWeight, IntoElement, PathBuilder,
+    Render, SharedString, Window, WindowBounds, WindowOptions, canvas, div, fill, img,
+    linear_color_stop, linear_gradient, point, prelude::*, px, rgb, rgba, size,
+};
+use luau_ui::{Clock, Error, Event, Frame, Node, Renderer, Result, Runtime, Style};
+use render::ComponentView;
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    path::PathBuf,
+    rc::Rc,
+    time::Instant,
+};
+
+#[derive(Default, Clone)]
+struct Resources {
+    labels: label::Cache,
+    bounds: accessibility::Geometry,
+}
+
+enum Request {
+    Reload(String),
+    Accessible(accesskit::ActionRequest),
+    Activate,
+}
+
+/// A host may replace an open window's application without re-entering GPUI.
+#[derive(Clone)]
+pub struct DesktopHandle(async_channel::Sender<Request>);
+impl DesktopHandle {
+    pub fn reload(&self, source: impl Into<String>) -> Result<()> {
+        self.0
+            .try_send(Request::Reload(source.into()))
+            .map_err(|_| Error::new("desktop queue unavailable"))
+    }
+}
+
+pub struct Desktop {
+    sender: async_channel::Sender<Request>,
+    receiver: async_channel::Receiver<Request>,
+}
+impl Default for Desktop {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl Desktop {
+    pub fn new() -> Self {
+        let (sender, receiver) = async_channel::bounded(64);
+        Self { sender, receiver }
+    }
+    pub fn handle(&self) -> DesktopHandle {
+        DesktopHandle(self.sender.clone())
+    }
+    pub fn run(self, runtime: Runtime) -> Result<()> {
+        let error = Rc::new(RefCell::new(None));
+        let failed = error.clone();
+        Application::new().run(move |cx| {
+            install_keys(cx);
+            cx.on_window_closed(|cx| {
+                if cx.windows().is_empty() {
+                    cx.quit()
+                }
+            })
+            .detach();
+            let bounds = Bounds::centered(
+                None,
+                size(px(runtime.frame().width), px(runtime.frame().height)),
+                cx,
+            );
+            let result = cx.open_window(
+                WindowOptions {
+                    // The Windows accessibility adapter must attach before visibility.
+                    show: !cfg!(target_os = "windows"),
+                    focus: !cfg!(target_os = "windows"),
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    ..Default::default()
+                },
+                move |window, cx| {
+                    window.set_window_title(&runtime.frame().title);
+                    let view = cx.new(|cx| View::new(runtime, self, window, cx));
+                    #[cfg(target_os = "windows")]
+                    window.activate_window();
+                    view
+                },
+            );
+            if let Err(err) = result {
+                failed.replace(Some(Error::new(err.to_string())));
+                cx.quit();
+            } else {
+                cx.activate(true);
+            }
+        });
+        error.take().map_or(Ok(()), Err)
+    }
+}
+
+pub fn run(runtime: Runtime) -> Result<()> {
+    Desktop::new().run(runtime)
+}
+
+fn install_keys(cx: &mut App) {
+    cx.intercept_keystrokes(|event, window, cx| {
+        let Some(Some(root)) = window.root::<View>() else {
+            return;
+        };
+        let stroke = &event.keystroke;
+        let m = stroke.modifiers;
+        if (stroke.key == "tab" || m.platform || m.control)
+            && root.read(cx).root.read(cx).composing(window, cx)
+        {
+            // A platform may forward an unhandled composition key back to
+            // GPUI. Do not traverse focus or turn Tab into a literal edit.
+            cx.stop_propagation();
+            return;
+        }
+        if stroke.key == "tab" && !m.platform && !m.control && !m.alt && !m.function {
+            if m.shift {
+                window.focus_prev();
+            } else {
+                window.focus_next();
+            }
+            cx.stop_propagation();
+            return;
+        }
+        let primary = if cfg!(target_os = "macos") {
+            m.platform
+        } else {
+            m.control
+        };
+        if primary && !m.alt && !m.function {
+            let chord = format!("mod+{}{}", if m.shift { "shift+" } else { "" }, stroke.key);
+            let target = root
+                .read(cx)
+                .runtime
+                .frame()
+                .shortcut(&chord)
+                .map(str::to_owned);
+            if let Some(id) = target {
+                root.update(cx, |view, cx| view.dispatch(&id, Event::Press, cx));
+                cx.stop_propagation();
+            }
+        }
+    })
+    .detach();
+}
+
+struct View {
+    runtime: Runtime,
+    root: gpui::Entity<ComponentView>,
+    scope: u64,
+    error: Option<String>,
+    accessibility: accessibility::Bridge,
+    autofocus: bool,
+}
+
+struct Surface<'a, 'b> {
+    root: &'a mut gpui::Entity<ComponentView>,
+    scope: &'a mut u64,
+    cx: &'a mut Context<'b, View>,
+}
+impl Renderer for Surface<'_, '_> {
+    type Output = bool;
+    fn present(&mut self, frame: &Frame) -> bool {
+        if *self.scope != frame.scope || !ComponentView::matches(self.root, &frame.root, self.cx) {
+            *self.scope = frame.scope;
+            *self.root = ComponentView::mount(
+                self.cx.weak_entity(),
+                frame.root.clone(),
+                Resources::default(),
+                self.cx,
+            );
+            self.cx.notify();
+            true
+        } else {
+            let mounted = self.root.read(self.cx);
+            mounted.resources.bounds.retain(&mounted.node, &frame.root);
+            ComponentView::sync(self.root, &frame.root, self.cx);
+            false
+        }
+    }
+}
+
+impl View {
+    fn new(
+        runtime: Runtime,
+        desktop: Desktop,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let root = ComponentView::mount(
+            cx.weak_entity(),
+            runtime.frame().root.clone(),
+            Resources::default(),
+            cx,
+        );
+        let scope = runtime.frame().scope;
+        let accessibility = accessibility::Bridge::new(window, desktop.sender);
+        let updates = runtime.updates();
+        cx.spawn_in(window, async move |view, cx| {
+            while updates.changed().await {
+                if cx
+                    .update(|_, cx| {
+                        view.update(cx, |this, cx| {
+                            let result = this.runtime.poll();
+                            this.refresh(result.err(), cx);
+                        })
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let requests = desktop.receiver;
+        cx.spawn_in(window, async move |view, cx| {
+            while let Ok(request) = requests.recv().await {
+                if cx
+                    .update(|window, cx| {
+                        view.update(cx, |this, cx| match request {
+                            Request::Reload(source) => {
+                                let error = match this.runtime.reload(&source) {
+                                    Ok(warning) => {
+                                        window.set_window_title(&this.runtime.frame().title);
+                                        warning
+                                    }
+                                    Err(error) => Some(error),
+                                };
+                                this.refresh(error, cx);
+                            }
+                            Request::Activate => cx.notify(),
+                            Request::Accessible(request) => this.accessible(request, window, cx),
+                        })
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        Self {
+            root,
+            runtime,
+            scope,
+            accessibility,
+            error: None,
+            autofocus: true,
+        }
+    }
+
+    fn refresh(&mut self, error: Option<Error>, cx: &mut Context<Self>) {
+        let previous = self.error.take();
+        self.error = error.map(|e| e.to_string());
+        if self.runtime.render(&mut Surface {
+            root: &mut self.root,
+            scope: &mut self.scope,
+            cx,
+        }) {
+            self.autofocus = true;
+        }
+        if previous != self.error {
+            if let Some(msg) = &self.error {
+                eprintln!("UI: {msg}");
+            }
+            cx.notify();
+        }
+    }
+
+    fn dispatch(&mut self, id: &str, event: Event, cx: &mut Context<Self>) {
+        let result = self.runtime.dispatch(id, event);
+        self.refresh(result.err(), cx);
+    }
+}
+
+impl Render for View {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let frame = self.runtime.frame();
+        if window.window_title() != frame.title {
+            window.set_window_title(&frame.title);
+        }
+        if std::mem::take(&mut self.autofocus) {
+            let mut preferred = None;
+            frame.root.walk(&mut |n| {
+                if n.autofocus && n.focusable() && preferred.is_none() {
+                    preferred = Some(n.id.clone());
+                }
+            });
+            if let Some(id) = preferred {
+                let root = self.root.downgrade();
+                window.on_next_frame(move |window, cx| {
+                    if let Some(root) = root.upgrade()
+                        && let Some(handle) = root.read(cx).handle(&id, cx)
+                    {
+                        window.focus(&handle);
+                    }
+                });
+            }
+        }
+        let view = cx.weak_entity();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .relative()
+            .bg(rgb(0xf4f6fa))
+            .child(render::Slot::root(self.root.clone()))
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |_, _, window, cx| {
+                        let _ = view.update(cx, |this, cx| {
+                            this.accessibility.update(
+                                this.runtime.frame(),
+                                this.root.read(cx),
+                                window,
+                                cx,
+                            );
+                        });
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+            .when_some(self.error.as_ref(), |el, msg| {
+                el.child(
+                    div()
+                        .absolute()
+                        .left_3()
+                        .right_3()
+                        .bottom_3()
+                        .p_3()
+                        .rounded_md()
+                        .bg(rgb(0x8c2034))
+                        .text_color(rgb(0xffffff))
+                        .text_sm()
+                        .child(msg.clone()),
+                )
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests;

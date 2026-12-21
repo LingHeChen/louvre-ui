@@ -1,0 +1,19 @@
+[package]
+name = "ui-demos"
+default-run = "ui-demos"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+luau-ui.workspace = true
+luau-ui-gpui = { workspace = true, optional = true }
+serde.workspace = true
+
+[features]
+desktop = ["dep:luau-ui-gpui"]
+
+[[bin]]
+name = "ui-demos"
+path = "src/main.rs"
+required-features = ["desktop"]
