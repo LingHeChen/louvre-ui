@@ -163,7 +163,7 @@ return function(compute: Compute, detach_constant: Detach, style: (Props)->Props
         elseif value.__component then
             out = render_component(value, seen, index)
         else
-            if value.kind then validate(value, path) end
+            if value.kind then validate(value, if type(value.__location)=="string" then value.__location..": "..path else path) end
             out = table.create(#value)
             for i = 1, #value do
                 out[i] = walk(value[i], seen, index, path..'['..i..']', owner)

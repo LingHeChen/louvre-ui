@@ -1,5 +1,5 @@
 //! Builtins are embedded source, names are independent of the current directory.
-use crate::{Host, host::Commands};
+use crate::{Bundle, Host, host::Commands};
 use mlua::{Function, Lua, StdLib, Table, Value, chunk::ChunkMode};
 use std::{cell::Cell, rc::Rc};
 
@@ -29,6 +29,7 @@ const MODULES: &[(&str, &str)] = &[
 pub(crate) struct Vm {
     pub lua: Lua,
     pub app: Table,
+    pub bundle: Bundle,
     pub commands: Commands,
     ticks: Rc<Cell<u32>>,
 }
@@ -38,7 +39,7 @@ impl Vm {
         self.ticks.set(0);
     }
 
-    pub fn new(host: &Host, source: &str) -> mlua::Result<Self> {
+    pub fn new(host: &Host, bundle: &Bundle) -> mlua::Result<Self> {
         let lua = Lua::new_with(
             StdLib::TABLE | StdLib::MATH | StdLib::STRING | StdLib::UTF8,
             mlua::LuaOptions::default(),
@@ -97,7 +98,7 @@ impl Vm {
             lua.load(code)
                 .set_environment(env.clone())
                 .set_mode(ChunkMode::Text)
-                .set_name(format!("@{name}.luau"))
+                .set_name(format!("@builtin/{name}.luau"))
                 .into_function()
         };
         for &(name, code) in MODULES {
@@ -109,6 +110,7 @@ impl Vm {
         }
         let commands = Commands::default();
         let bridge = host.install(&lua, &commands)?;
+        bundle.install_locations(&lua, &bridge)?;
         let (ui, host_module, build): (Table, Table, Function) =
             load("ui", include_str!("../luau/ui.luau"))?.call(bridge)?;
         modules.clear()?;
@@ -118,16 +120,12 @@ impl Vm {
         let entry = lua.globals();
         entry.set_readonly(true);
         entry.set_safeenv(false);
-        let spec: Table = lua
-            .load(source.trim_start_matches('\u{feff}'))
-            .set_environment(entry)
-            .set_mode(ChunkMode::Text)
-            .set_name("@app.luau")
-            .eval()?;
+        let spec = bundle.evaluate(&lua, entry, modules)?;
         let app = build.call::<Table>(spec)?;
         Ok(Self {
             lua,
             app,
+            bundle: bundle.clone(),
             commands,
             ticks,
         })

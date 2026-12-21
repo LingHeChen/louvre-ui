@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 mod animation;
+mod bundle;
 pub mod editing;
 mod error;
 mod frame;
@@ -30,6 +31,7 @@ mod tasks;
 mod vm;
 
 pub use animation::{Animation, Clock};
+pub use bundle::Bundle;
 pub use error::{Error, Result};
 pub use frame::{Event, Frame, Node, Renderer, Shadow, Stats, Style};
 pub use host::Host;

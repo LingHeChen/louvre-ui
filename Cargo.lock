@@ -3134,6 +3134,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "luau-ui-cli"
+version = "0.1.0"
+dependencies = [
+ "luau-ui",
+ "luau-ui-gpui",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "luau-ui-gpui"
 version = "0.1.0"
 dependencies = [

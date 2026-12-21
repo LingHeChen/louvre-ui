@@ -1,5 +1,5 @@
 use crate::{
-    Error, Event, Frame, Host, Node, Renderer, Result, Stats, Updates,
+    Bundle, Error, Event, Frame, Host, Node, Renderer, Result, Stats, Updates,
     snapshot::{SnapshotCache, number, parse_snapshot},
     tasks::{CAPACITY, Command, Scheduler},
     vm::Vm,
@@ -20,11 +20,11 @@ type Prepared = (Session, Frame, Vec<Command>);
 impl Session {
     fn prepare(
         host: &Host,
-        source: &str,
+        source: &Bundle,
         wake: async_channel::Sender<()>,
         previous: Option<&Runtime>,
     ) -> Result<Prepared> {
-        let vm = Vm::new(host, source)?;
+        let vm = Vm::new(host, source).map_err(|error| source.diagnostic(error))?;
         if let Some(old) = previous {
             let from = &old.session.vm;
             from.reset();
@@ -115,9 +115,11 @@ impl Session {
                 vm.commands.take();
                 let cleanup = cleanup?;
                 if cleanup.is_empty() {
-                    Err(error.into())
+                    Err(vm.bundle.diagnostic(error))
                 } else {
-                    Err(Error::new(format!("{error}\nRollback: {cleanup}")))
+                    Err(vm
+                        .bundle
+                        .diagnostic(format!("{error}\nRollback: {cleanup}")))
                 }
             }
         }
@@ -159,7 +161,7 @@ impl Runtime {
         Host::new().load(source)
     }
 
-    pub(crate) fn build(host: Host, source: &str) -> Result<Self> {
+    pub(crate) fn build(host: Host, source: &Bundle) -> Result<Self> {
         let (wake, updates) = async_channel::bounded(1);
         let (mut session, frame, commands) = Session::prepare(&host, source, wake.clone(), None)?;
         session.tasks.commit(commands);
@@ -170,6 +172,11 @@ impl Runtime {
             wake,
             updates,
         })
+    }
+
+    /// Current size of the VM heap, excluding renderer and host allocations.
+    pub fn memory_bytes(&self) -> usize {
+        self.session.vm.lua.used_memory()
     }
 
     pub fn frame(&self) -> &Frame {
@@ -248,8 +255,12 @@ impl Runtime {
     /// keeps the old application live. Cleanup errors after a successful swap
     /// are returned separately so a caller never retries a committed swap.
     pub fn reload(&mut self, source: &str) -> Result<Option<Error>> {
+        self.reload_bundle(Bundle::single(source)?)
+    }
+
+    pub fn reload_bundle(&mut self, bundle: Bundle) -> Result<Option<Error>> {
         let (mut session, frame, commands) =
-            Session::prepare(&self.host, source, self.wake.clone(), Some(self))?;
+            Session::prepare(&self.host, &bundle, self.wake.clone(), Some(self))?;
         let cleanup = self.session.dispose().err();
         // Keep a single concurrency budget across generations. Disposal drops
         // every old callback, while cancelled workers may still be finishing.

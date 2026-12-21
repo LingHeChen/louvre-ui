@@ -1,5 +1,5 @@
 use crate::{
-    Cancellation, Error, Result, Rows, Runtime,
+    Bundle, Cancellation, Error, Result, Rows, Runtime,
     tasks::{Command, Key, Owner, Work},
 };
 use mlua::{Function, Lua, LuaSerdeExt, Table, Value};
@@ -117,7 +117,11 @@ impl Host {
     }
 
     pub fn load(&self, source: &str) -> Result<Runtime> {
-        Runtime::build(self.clone(), source)
+        self.load_bundle(Bundle::single(source)?)
+    }
+
+    pub fn load_bundle(&self, bundle: Bundle) -> Result<Runtime> {
+        Runtime::build(self.clone(), &bundle)
     }
 
     pub(crate) fn install(&self, lua: &Lua, commands: &Commands) -> mlua::Result<Table> {

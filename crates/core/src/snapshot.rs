@@ -175,6 +175,18 @@ fn parse(
     depth: usize,
     parser: &mut SnapshotParser<'_>,
 ) -> mlua::Result<(Rc<Node>, usize, bool)> {
+    let location = t.raw_get::<Option<String>>("__location")?;
+    parse_node(t, depth, parser).map_err(|err| match location {
+        Some(site) => mlua::Error::runtime(format!("{site}: {err}")),
+        None => err,
+    })
+}
+
+fn parse_node(
+    t: Table,
+    depth: usize,
+    parser: &mut SnapshotParser<'_>,
+) -> mlua::Result<(Rc<Node>, usize, bool)> {
     let start = parser.pending.len();
     if let Some(offset) = parser.previous(&t, start)? {
         let entry = parser.cache[offset]
@@ -280,6 +292,7 @@ fn parse(
         children.push(node);
     }
     let n = Node {
+        location: t.raw_get("__location")?,
         label: t.get::<Option<String>>("label")?.unwrap_or_default(),
         placeholder: t.get::<Option<String>>("placeholder")?.unwrap_or_default(),
         checked: t.get::<Option<bool>>("checked")?.unwrap_or_default(),

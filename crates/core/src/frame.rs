@@ -50,6 +50,8 @@ pub struct Style {
 pub struct Node {
     pub kind: String,
     pub id: String,
+    /// Project-relative creation site when Bundle::with_debug is enabled.
+    pub location: Option<String>,
     pub component_keys: Vec<String>,
     // A Canvas owns its shapes. Only UI children form view boundaries.
     pub has_slots: bool,

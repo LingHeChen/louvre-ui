@@ -1,0 +1,216 @@
+//! Filesystem operations stay in the CLI. Only sealed source bundles enter core.
+use super::{Result, fail};
+use luau_ui::{Bundle, Host, Runtime};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+const SDK: [(&str, &str); 2] = [
+    ("ui.luau", include_str!("../sdk/ui.luau")),
+    ("host.luau", include_str!("../sdk/host.luau")),
+];
+
+fn directory(path: &Path) -> Result<()> {
+    let meta = fs::symlink_metadata(path).map_err(|e| fail(path, e))?;
+    if !meta.is_dir() {
+        return Err(fail(path, "expected an ordinary directory"));
+    }
+    Ok(())
+}
+
+pub(super) fn read(path: &Path, limit: usize) -> Result<String> {
+    let meta = fs::symlink_metadata(path).map_err(|e| fail(path, e))?;
+    if !meta.is_file() || meta.len() > limit as u64 {
+        return Err(fail(path, "expected a regular file within the size limit"));
+    }
+    let mut s = String::new();
+    File::open(path)
+        .and_then(|f| f.take(limit as u64 + 1).read_to_string(&mut s))
+        .map_err(|e| fail(path, e))?;
+    if s.len() > limit {
+        return Err(fail(path, "file too large"));
+    }
+    Ok(s)
+}
+
+fn sources(project: &Path) -> Result<Vec<(String, String)>> {
+    fn walk(
+        base: &Path,
+        dir: &Path,
+        files: &mut Vec<(String, String)>,
+        budget: &mut usize,
+        entries: &mut usize,
+    ) -> Result<()> {
+        directory(dir)?;
+        for entry in fs::read_dir(dir).map_err(|e| fail(dir, e))? {
+            let entry = entry?;
+            let path = entry.path();
+            let ty = entry.file_type()?;
+            *entries += 1;
+            let relative = path.strip_prefix(base)?;
+            if *entries > 1024 || relative.components().count() > 32 {
+                return Err(fail(&path, "too many directory entries or too deep"));
+            }
+            if ty.is_symlink() {
+                return Err(fail(&path, "symbolic links are not supported"));
+            }
+            if ty.is_dir() {
+                walk(base, &path, files, budget, entries)?;
+            } else if path.extension().is_some_and(|ext| ext == "luau") {
+                if files.len() >= Bundle::MAX_FILES {
+                    return Err(fail(dir, "too many source files"));
+                }
+                let name = relative
+                    .to_str()
+                    .ok_or_else(|| fail(&path, "path must be UTF-8"))?;
+                #[cfg(windows)]
+                let name = name.replace('\\', "/");
+                let text = read(&path, *budget)?;
+                *budget -= text.len();
+                files.push((name.to_owned(), text));
+            }
+        }
+        Ok(())
+    }
+    let mut files = Vec::new();
+    let mut budget = Bundle::MAX_BYTES;
+    walk(
+        project,
+        &project.join("src"),
+        &mut files,
+        &mut budget,
+        &mut 0,
+    )?;
+    Ok(files)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Config {
+    entry: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Project {
+    app: Bundle,
+}
+
+impl Project {
+    pub fn read(root: &Path, debug: bool) -> Result<Self> {
+        directory(root)?;
+        let path = root.join("ui.json");
+        let config: Config =
+            serde_json::from_str(&read(&path, 65536)?).map_err(|e| fail(&path, e))?;
+        let app = Bundle::new(config.entry, sources(root)?)?.with_debug(debug);
+        Ok(Self { app })
+    }
+
+    pub fn start(&self) -> Result<Runtime> {
+        Ok(Host::new().load_bundle(self.app.clone())?)
+    }
+
+    #[cfg(feature = "desktop")]
+    pub fn reload(self, runtime: &mut Runtime) -> luau_ui::Result<Option<luau_ui::Error>> {
+        runtime.reload_bundle(self.app)
+    }
+
+    pub fn check(&self, root: &Path, types: bool) -> Result<()> {
+        self.app.check_syntax()?;
+        if types {
+            analyze(root, &self.app)?;
+        }
+        Ok(())
+    }
+}
+
+fn analyze(root: &Path, bundle: &Bundle) -> Result<()> {
+    let exe = std::env::var_os("LUAU_ANALYZE").unwrap_or_else(|| "luau-analyze".into());
+    let status = Command::new(exe)
+        .current_dir(root)
+        .args(bundle.files().keys())
+        .status()
+        .map_err(|e| {
+            fail(
+                root,
+                format!("could not run luau-analyze, set LUAU_ANALYZE ({e})"),
+            )
+        })?;
+    if !status.success() {
+        return Err(fail(root, "Luau type checking failed"));
+    }
+    Ok(())
+}
+
+fn create(path: &Path, text: &str) -> Result<()> {
+    OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(path)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .map_err(|e| fail(path, e))
+}
+
+pub(super) fn scaffold(root: &Path) -> Result<()> {
+    fs::create_dir(root).map_err(|e| fail(root, e))?;
+    fs::create_dir(root.join("src"))?;
+    create(
+        &root.join("ui.json"),
+        "{\n  \"entry\": \"src/main.luau\"\n}\n",
+    )?;
+    create(
+        &root.join("src/main.luau"),
+        include_str!("../templates/main.luau"),
+    )?;
+    create(
+        &root.join("src/counter.luau"),
+        include_str!("../templates/counter.luau"),
+    )?;
+    sdk(root)
+}
+
+pub(super) fn sdk(root: &Path) -> Result<()> {
+    directory(root)?;
+    let dest = root.join(".luau-ui");
+    if !dest.try_exists()? {
+        fs::create_dir(&dest)?;
+    }
+    directory(&dest)?;
+    let rc = root.join(".luaurc");
+    if !rc.try_exists()? {
+        create(&rc, "{\"aliases\":{\"sdk\":\"./.luau-ui\"}}\n")?;
+    } else {
+        let config: serde_json::Value = serde_json::from_str(&read(&rc, 65536)?)?;
+        if config["aliases"]["sdk"] != "./.luau-ui" {
+            return Err(fail(
+                &rc,
+                "preserving existing config, add sdk alias './.luau-ui' under aliases",
+            ));
+        }
+    }
+    let mut writes: Vec<(PathBuf, &str)> = Vec::new();
+    for (name, text) in SDK {
+        let path = dest.join(name);
+        if path.try_exists()? {
+            let old = read(&path, 1024 * 1024)?;
+            if old == text {
+                continue;
+            }
+            if !old.starts_with("--!strict\n-- Generated by luau-ui sdk.") {
+                return Err(fail(&path, "refusing to overwrite a non-generated file"));
+            }
+        }
+        writes.push((path, text));
+    }
+    for (path, text) in writes {
+        if path.try_exists()? {
+            fs::write(&path, text)?;
+        } else {
+            create(&path, text)?;
+        }
+    }
+    Ok(())
+}

@@ -3,6 +3,7 @@ mod accessibility;
 mod animation;
 mod controls;
 mod input;
+mod inspector;
 mod label;
 mod render;
 mod table;
@@ -29,8 +30,10 @@ struct Resources {
     bounds: accessibility::Geometry,
 }
 
+type Update = Box<dyn FnOnce(&mut Runtime) -> Result<Option<Error>> + Send>;
+
 enum Request {
-    Reload(String),
+    Update(Update),
     Accessible(accesskit::ActionRequest),
     Activate,
 }
@@ -40,13 +43,28 @@ enum Request {
 pub struct DesktopHandle(async_channel::Sender<Request>);
 impl DesktopHandle {
     pub fn reload(&self, source: impl Into<String>) -> Result<()> {
+        let source = source.into();
+        self.update(move |runtime| runtime.reload(&source))
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.0.is_closed()
+    }
+
+    /// Queue a host operation on the UI thread. Only the closure crosses
+    /// threads. Its result is displayed in the window and the diagnostic log.
+    pub fn update(
+        &self,
+        apply: impl FnOnce(&mut Runtime) -> Result<Option<Error>> + Send + 'static,
+    ) -> Result<()> {
         self.0
-            .try_send(Request::Reload(source.into()))
+            .try_send(Request::Update(Box::new(apply)))
             .map_err(|_| Error::new("desktop queue unavailable"))
     }
 }
 
 pub struct Desktop {
+    inspector: bool,
     sender: async_channel::Sender<Request>,
     receiver: async_channel::Receiver<Request>,
 }
@@ -58,8 +76,18 @@ impl Default for Desktop {
 impl Desktop {
     pub fn new() -> Self {
         let (sender, receiver) = async_channel::bounded(64);
-        Self { sender, receiver }
+        Self {
+            sender,
+            receiver,
+            inspector: false,
+        }
     }
+    /// Reserve Cmd/Ctrl+Shift+I for the live tree inspector.
+    pub fn with_inspector(mut self) -> Self {
+        self.inspector = true;
+        self
+    }
+
     pub fn handle(&self) -> DesktopHandle {
         DesktopHandle(self.sender.clone())
     }
@@ -140,6 +168,16 @@ fn install_keys(cx: &mut App) {
             m.control
         };
         if primary && !m.alt && !m.function {
+            if m.shift && stroke.key.eq_ignore_ascii_case("i") && root.read(cx).inspector.is_some()
+            {
+                root.update(cx, |view, cx| {
+                    let inspector = view.inspector.as_mut().unwrap();
+                    inspector.open = !inspector.open;
+                    cx.notify();
+                });
+                cx.stop_propagation();
+                return;
+            }
             let chord = format!("mod+{}{}", if m.shift { "shift+" } else { "" }, stroke.key);
             let target = root
                 .read(cx)
@@ -163,6 +201,7 @@ struct View {
     error: Option<String>,
     accessibility: accessibility::Bridge,
     autofocus: bool,
+    inspector: Option<inspector::Inspector>,
 }
 
 struct Surface<'a, 'b> {
@@ -230,8 +269,8 @@ impl View {
                 if cx
                     .update(|window, cx| {
                         view.update(cx, |this, cx| match request {
-                            Request::Reload(source) => {
-                                let error = match this.runtime.reload(&source) {
+                            Request::Update(apply) => {
+                                let error = match apply(&mut this.runtime) {
                                     Ok(warning) => {
                                         window.set_window_title(&this.runtime.frame().title);
                                         warning
@@ -258,6 +297,7 @@ impl View {
             accessibility,
             error: None,
             autofocus: true,
+            inspector: desktop.inspector.then(inspector::Inspector::default),
         }
     }
 
@@ -270,6 +310,13 @@ impl View {
             cx,
         }) {
             self.autofocus = true;
+        }
+        if self
+            .inspector
+            .as_ref()
+            .is_some_and(|inspector| inspector.open)
+        {
+            cx.notify();
         }
         if previous != self.error {
             if let Some(msg) = &self.error {
@@ -334,6 +381,10 @@ impl Render for View {
                 .absolute()
                 .size_full(),
             )
+            .when_some(
+                self.inspector.as_ref().filter(|i| i.open),
+                |el, inspector| el.child(inspector.render(self, window, cx)),
+            )
             .when_some(self.error.as_ref(), |el, msg| {
                 el.child(
                     div()
@@ -346,6 +397,10 @@ impl Render for View {
                         .bg(rgb(0x8c2034))
                         .text_color(rgb(0xffffff))
                         .text_sm()
+                        .id("ui-diagnostic")
+                        .max_h(px(144.))
+                        .overflow_y_scroll()
+                        .occlude()
                         .child(msg.clone()),
                 )
             })

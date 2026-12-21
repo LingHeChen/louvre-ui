@@ -16,6 +16,7 @@ type Options = {
     routes: {Route}?, initial: string?, params: makeRouter.Params?, data: {}?,
 }
 type Bridge = {
+    location: (() -> string?)?,
     call: (string, any?) -> any, action: (string, any?) -> (),
     task: (number,string,string,any,(any,string?)->()) -> (),
     cancel: (number,string) -> (), release: (number) -> (),
@@ -70,6 +71,7 @@ local function control(kind: string)
             assert(not node.text, "supply text once")
             node.text = table.remove(node :: any, 1)
         end
+        if bridge.location then node.__location = bridge.location() end
         node.kind = kind
         return node
     end

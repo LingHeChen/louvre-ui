@@ -1,0 +1,22 @@
+[package]
+name = "luau-ui-cli"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Project scaffolding, validation and development tools for Luau UI"
+
+[[bin]]
+name = "luau-ui"
+path = "src/main.rs"
+
+[features]
+desktop = ["dep:luau-ui-gpui"]
+
+[dependencies]
+luau-ui.workspace = true
+luau-ui-gpui = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
