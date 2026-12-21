@@ -4,15 +4,31 @@ set -eu
 cd "$(dirname "$0")/.."
 mode=${1:---desktop}
 case "$mode" in
-    --core) set -- -p luau-ui -p ui-demos ;;
+    --core) set -- -p luau-ui -p luau-ui-plugins -p luau-ui-cli -p ui-demos ;;
     --desktop) set -- --workspace --all-features ;;
     *) echo "usage: scripts/check.sh [--core|--desktop]" >&2; exit 2 ;;
 esac
 
+if [ -z "${LUAU_ANALYZE:-}" ] && command -v luau-analyze >/dev/null 2>&1; then
+    LUAU_ANALYZE=$(command -v luau-analyze)
+fi
+if [ -n "${LUAU_ANALYZE:-}" ]; then
+    case "$LUAU_ANALYZE" in
+        /*) ;;
+        */*) LUAU_ANALYZE="$PWD/$LUAU_ANALYZE" ;;
+    esac
+    export LUAU_ANALYZE
+fi
+
 cargo fmt --all -- --check
 deps=$(cargo tree --locked -p luau-ui --edges normal,build --prefix none --format '{p}')
-if printf '%s\n' "$deps" | grep -E '^(gpui|luau-ui-gpui|ui-demos|egui|accesskit) '; then
+if printf '%s\n' "$deps" | grep -E '^(gpui|luau-ui-gpui|luau-ui-plugins|luau-ui-cli|ui-demos|egui|accesskit) '; then
     echo "unexpected desktop or demo dependency in the core library" >&2
+    exit 1
+fi
+tools=$(cargo tree --locked -p luau-ui-cli --edges normal,build --prefix none --format '{p}')
+if printf '%s\n' "$tools" | grep -E '^(gpui|luau-ui-gpui|accesskit) '; then
+    echo "unexpected native dependency in headless tools" >&2
     exit 1
 fi
 cargo clippy --locked "$@" --all-targets -- -D warnings
@@ -42,10 +58,20 @@ incremental = false
 TOML
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}" cargo run --offline --manifest-path "$out/Cargo.toml"
 
+# Embed the plugin catalog in a second external host with no CLI or backend.
+plugin_out=target/plugin-consumer
+mkdir -p "$plugin_out/src"
+cp crates/plugins/examples/plugin_host.rs "$plugin_out/src/main.rs"
+cp Cargo.lock "$plugin_out/"
+sed -e 's/example-consumer/plugin-consumer/g' -e '/^\[dependencies\]/a\
+luau-ui-plugins = { path = "../../crates/plugins" }
+' "$out/Cargo.toml" > "$plugin_out/Cargo.toml"
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}" cargo run --offline --manifest-path "$plugin_out/Cargo.toml"
+
 if [ -n "${LUAU_ANALYZE:-}" ]; then
-    "$LUAU_ANALYZE" crates/core/luau/runtime/*.luau crates/core/luau/ui.luau
-elif command -v luau-analyze >/dev/null 2>&1; then
-    luau-analyze crates/core/luau/runtime/*.luau crates/core/luau/ui.luau
+    "$LUAU_ANALYZE" crates/core/luau/runtime/*.luau crates/core/luau/ui.luau crates/cli/sdk/*.luau
+    cargo run -q --locked -p luau-ui-cli -- check examples/workbench --types
 else
     echo "SDK static analysis skipped. Set LUAU_ANALYZE to run it."
+    cargo run -q --locked -p luau-ui-cli -- check examples/workbench
 fi

@@ -24,7 +24,7 @@ luau-ui plugin add SOURCE [--grant NAME ...] [--project DIR]
 luau-ui plugin enable|disable|remove ID [--project DIR]
 luau-ui plugin grant|revoke ID NAME [--project DIR]
 luau-ui sdk [DIRECTORY]            Install or refresh editor types
-luau-ui check [DIRECTORY] [--types]  Compile sources, mount and optionally run luau-analyze
+luau-ui check [DIRECTORY] [--types]  Check a project or standalone plugin, optionally run luau-analyze
 luau-ui inspect [DIRECTORY] [--json] Inspect the first headless frame
 luau-ui run [DIRECTORY]            Run a desktop app
 luau-ui dev [DIRECTORY]            Watch and reload, Cmd/Ctrl+Shift+I toggles inspector";
@@ -80,6 +80,25 @@ fn run() -> Result<()> {
             println!("Created {}. Run luau-ui dev {:?}", path.display(), path);
         }
         "sdk" => project::sdk(&path)?,
+        "check"
+            if !path.join("ui.json").try_exists()? && path.join("plugin.json").try_exists()? =>
+        {
+            let plugin = catalog::load(&path)?;
+            let api = luau_ui_plugins::Version::parse(luau_ui_plugins::API_VERSION)?;
+            if !plugin.manifest().api.matches(&api) {
+                return Err(
+                    format!("requires API {}, host is {api}", plugin.manifest().api).into(),
+                );
+            }
+            plugin.sources().check_syntax()?;
+            if flag {
+                project::analyze(&path, plugin.sources())?;
+            }
+            println!(
+                "OK · {} · static plugin checks only (install in a host to resolve grants and dependencies)",
+                plugin.manifest().id
+            );
+        }
         "check" | "inspect" => {
             let project = Project::read(&path, true)?;
             project.check(&path, command == "check" && flag)?;

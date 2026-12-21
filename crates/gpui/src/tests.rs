@@ -424,3 +424,31 @@ fn module_reload_reflows_native_slots_routes_clicks_and_keeps_focus(cx: &mut Tes
     cx.simulate_click(last.center(), Modifiers::default());
     assert_eq!(value(&app, cx, &sibling), "4");
 }
+
+#[gpui::test]
+fn dev_reload_diagnostic_survives_unrelated_polls_until_a_successful_update(
+    cx: &mut TestAppContext,
+) {
+    let desktop = Desktop::new().with_inspector();
+    let handle = desktop.handle();
+    let rt = Runtime::load("return require('ui').Text{'initial'}").unwrap();
+    let (window, cx) = cx.add_window_view(move |window, cx| View::new(rt, desktop, window, cx));
+    cx.run_until_parked();
+    handle
+        .reload("return require('ui').Text{ text = }")
+        .unwrap();
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        window.update(cx, |view, cx| {
+            view.refresh(None, cx);
+            assert!(view.error.as_ref().unwrap().contains("app.luau:1"));
+            assert_eq!(view.runtime.frame().root.text, "initial");
+        })
+    });
+    handle.reload("return require('ui').Text{'fixed'}").unwrap();
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        assert_eq!(window.read(cx).runtime.frame().root.text, "fixed");
+        assert!(window.read(cx).error.is_none());
+    });
+}

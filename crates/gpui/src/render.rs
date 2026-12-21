@@ -102,6 +102,7 @@ impl RenderNode for Node {
             && self.kind == new.kind
             && self.component_keys == new.component_keys
             && self.has_slots == new.has_slots
+            && self.slot == new.slot
     }
     fn fixed(&self) -> bool {
         // With an undersized border box, Taffy expands the box to its

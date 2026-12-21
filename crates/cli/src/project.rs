@@ -171,6 +171,34 @@ impl Project {
         self.plugins.apply(runtime, Some(self.app))
     }
 
+    #[cfg(feature = "desktop")]
+    pub fn watch_paths(&self, root: &Path) -> std::collections::BTreeSet<PathBuf> {
+        let mut paths =
+            std::collections::BTreeSet::from([root.join("ui.json"), root.join("plugins.json")]);
+        let mut add = |folder: &Path, bundle: &Bundle| {
+            for file in bundle.files().keys() {
+                let file = folder.join(file);
+                for path in file.ancestors().take_while(|p| *p != root) {
+                    if !paths.insert(path.to_owned()) {
+                        break;
+                    }
+                }
+            }
+        };
+        add(root, &self.app);
+        for module in self.plugins.modules() {
+            let (name, _) = module
+                .id()
+                .rsplit_once('.')
+                .expect("validated contribution");
+            add(&root.join("plugins").join(name), module.bundle());
+        }
+        for plugin in self.plugins.order() {
+            paths.insert(root.join("plugins").join(plugin).join("plugin.json"));
+        }
+        paths
+    }
+
     pub fn check(&self, root: &Path, types: bool) -> Result<()> {
         self.app.check_syntax()?;
         if types {
@@ -197,7 +225,7 @@ impl Project {
     }
 }
 
-fn analyze(root: &Path, bundle: &Bundle) -> Result<()> {
+pub(super) fn analyze(root: &Path, bundle: &Bundle) -> Result<()> {
     let exe = std::env::var_os("LUAU_ANALYZE").unwrap_or_else(|| "luau-analyze".into());
     let status = Command::new(exe)
         .current_dir(root)

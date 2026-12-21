@@ -131,6 +131,7 @@ impl SnapshotCache {
 struct SnapshotParser<'a> {
     namespace: &'a str,
     restricted: bool,
+    annotated: bool,
     cache: &'a [Entry],
     pending: Vec<Entry>,
     cacheable: Option<Function>,
@@ -185,8 +186,11 @@ fn parse(
 ) -> mlua::Result<(Rc<Node>, usize, bool)> {
     let location = t.raw_get::<Option<String>>("__location")?;
     parse_node(t, depth, parser).map_err(|err| match location {
-        Some(site) => mlua::Error::runtime(format!("{site}: {err}")),
-        None => err,
+        Some(site) if !parser.annotated => {
+            parser.annotated = true;
+            mlua::Error::runtime(format!("{site}: {err}"))
+        }
+        _ => err,
     })
 }
 
@@ -452,6 +456,7 @@ pub(crate) fn parse_snapshot(
         return Ok(entry.node.clone());
     }
     let mut parser = SnapshotParser {
+        annotated: false,
         restricted,
         namespace,
         cache: &cache.nodes,

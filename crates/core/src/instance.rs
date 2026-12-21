@@ -84,11 +84,13 @@ impl Session {
             let resolve = app.get::<Function>("snapshot")?;
             let cacheable = app.get::<Function>("is_snapshot_cacheable")?;
             let mut cache = self.cache.clone();
+            let mut cached_page = self.page;
             let mut stats = Stats::default();
             for _ in 0..16 {
                 let (tree, route, title, page, renders): Resolved = resolve.call(())?;
                 let page = page.unwrap_or_default();
-                if page != self.page && stats.passes == 0 {
+                if page != cached_page {
+                    cached_page = page;
                     cache = SnapshotCache::default();
                 }
                 let prefix = Self::make_prefix(&self.namespace, page);

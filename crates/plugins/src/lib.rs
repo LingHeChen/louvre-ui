@@ -137,7 +137,31 @@ impl Registry {
     ) -> Result<Option<Error>> {
         let mut candidate = self.clone();
         edit(&mut candidate)?;
-        let warning = candidate.resolve()?.apply(runtime, None)?;
+        // The registry owns only its contributions. Preserve unrelated modules
+        // mounted directly by the embedding application and their live VMs.
+        let owned = self
+            .installed
+            .values()
+            .filter(|i| i.access.enabled)
+            .flat_map(|i| {
+                i.plugin
+                    .manifest
+                    .contributes
+                    .iter()
+                    .map(|c| format!("{}.{}", i.plugin.manifest.id, c.id))
+            })
+            .collect::<BTreeSet<_>>();
+        let mut changes = candidate.resolve()?.into_modules();
+        let mut desired = Vec::new();
+        for module in runtime.modules() {
+            if owned.contains(module.id()) {
+                desired.append(&mut changes);
+            } else {
+                desired.push(module.clone());
+            }
+        }
+        desired.append(&mut changes);
+        let warning = runtime.reconcile(None, desired)?;
         *self = candidate;
         Ok(warning)
     }

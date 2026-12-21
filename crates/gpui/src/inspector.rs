@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct Inspector {
     pub open: bool,
     selected: Option<String>,
+    components_only: bool,
 }
 
 impl Inspector {
@@ -30,13 +31,18 @@ impl Inspector {
             "未绘制".into()
         };
         let mut items = Vec::new();
-        fn flatten<'a>(node: &'a Node, depth: usize, dest: &mut Vec<(usize, &'a Node)>) {
-            dest.push((depth, node));
+        fn flatten<'a>(
+            node: &'a Node,
+            depth: usize,
+            mount: bool,
+            dest: &mut Vec<(usize, bool, &'a Node)>,
+        ) {
+            dest.push((depth, mount, node));
             for child in &node.children {
-                flatten(child, depth + 1, dest);
+                flatten(child, depth + 1, node.slot, dest);
             }
         }
-        flatten(&frame.root, 0, &mut items);
+        flatten(&frame.root, 0, false, &mut items);
         let width = f32::from(window.viewport_size().width).min(336.);
         let mut shell = div().absolute().size_full();
         if let Some(b) = bounds {
@@ -58,13 +64,38 @@ impl Inspector {
             .min_h_0()
             .overflow_y_scroll()
             .px_2();
-        for (depth, node) in &items {
+        let mut shown = 0;
+        for (depth, mount, node) in &items {
+            if self.components_only
+                && *depth > 0
+                && !node.slot
+                && node.component_keys.is_empty()
+                && !mount
+            {
+                continue;
+            }
+            shown += 1;
+            if shown > 512 {
+                list = list.child(div().p_2().child("仅显示前 512 项。完整树请用 inspect。"));
+                break;
+            }
             let id = node.id.clone();
             let focused = selected.id == id;
-            let name = if node.component_keys.is_empty() {
-                format!("{}   #{}", node.kind, id)
+            let prefix = &node.id[..node.id.len() - node.local_id().len()];
+            let name = if *mount {
+                format!("◈   {}", node.module_name().unwrap_or("module"))
+            } else if node.slot {
+                format!("◇   Slot   #{}", node.id)
+            } else if !node.component_keys.is_empty() {
+                let keys = node
+                    .component_keys
+                    .iter()
+                    .map(|key| key.strip_prefix(prefix).unwrap_or(key))
+                    .collect::<Vec<_>>()
+                    .join(" / ");
+                format!("◆   {keys}    {}", node.kind)
             } else {
-                format!("◆   {}    {}", node.component_keys.join(" / "), node.kind)
+                format!("{}   #{}", node.kind, node.local_id())
             };
             list = list.child(
                 div()
@@ -93,6 +124,12 @@ impl Inspector {
             );
         }
         let stats = frame.stats;
+        let counts = view.runtime.resources();
+        let active = view
+            .runtime
+            .modules()
+            .filter(|m| view.runtime.is_mounted(m.id()))
+            .count();
         let detail = format!("{:?}   ·   {}", selected.semantics().role, metrics);
         let location = selected.location.as_deref().unwrap_or("未启用源码定位");
         let panel = div()
@@ -153,10 +190,34 @@ impl Inspector {
                         stats.rendered_components
                     )))
                     .child(div().text_color(rgb(0xa3b3cc)).child(format!(
-                        "Luau {} KiB     {} 待处理任务",
-                        view.runtime.memory_bytes() / 1024,
-                        view.runtime.pending_tasks()
-                    ))),
+                        "{} 模块    {} 订阅    {} 任务    {} KiB",
+                        active,
+                        counts.listeners,
+                        view.runtime.pending_tasks(),
+                        view.runtime.memory_bytes() / 1024
+                    )))
+                    .child(
+                        div()
+                            .id("filter-ui-inspector")
+                            .cursor_pointer()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(rgb(0x23334b))
+                            .text_color(rgb(0xd0e6fa))
+                            .hover(|s| s.bg(rgb(0x35455d)))
+                            .child(if self.components_only {
+                                "显示全部节点"
+                            } else {
+                                "只看组件和插槽"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(inspector) = this.inspector.as_mut() {
+                                    inspector.components_only = !inspector.components_only;
+                                    cx.notify();
+                                }
+                            })),
+                    ),
             )
             .child(list)
             .child(
@@ -171,8 +232,11 @@ impl Inspector {
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis()
-                            .child(format!("{}   #{}", selected.kind, selected.id)),
+                            .child(format!("{}   #{}", selected.kind, selected.local_id())),
                     )
+                    .when_some(selected.module_name(), |div, name| {
+                        div.child(format!("模块  {name}"))
+                    })
                     .child(detail)
                     .child(div().text_color(rgb(0x80f7d6)).child(location.to_owned())),
             );

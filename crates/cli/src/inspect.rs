@@ -13,6 +13,7 @@ pub(super) fn inspect(app: &Runtime, as_json: bool) {
             .map(|b| [b.x, b.y, b.width, b.height]);
         let semantics = node.semantics();
         nodes.push(json!({
+            "module":node.module_name(), "slot":node.slot, "local_id":node.local_id(),
             "id": node.id, "kind": node.kind, "depth": depth, "location": node.location,
             "components": node.component_keys, "bounds": bounds, "disabled": node.disabled,
             "role": format!("{:?}", semantics.role),
@@ -24,10 +25,16 @@ pub(super) fn inspect(app: &Runtime, as_json: bool) {
         }
     }
     visit(&frame.root, 0, &layout, &mut nodes);
+    let counts = app.resources();
+    let modules=app.modules().map(|m|json!({
+        "id":m.id(),"entry":m.bundle().entry(),"slot":m.slot(),"active":app.is_mounted(m.id()),"grants":m.grants()
+    })).collect::<Vec<_>>();
     if as_json {
         println!(
             "{}",
             json!({
+                "modules":modules,
+                "resources":{"listeners":counts.listeners,"guards":counts.guards,"timers":counts.timers,"tasks":counts.tasks},
                 "revision": frame.revision, "route": frame.route, "memory_bytes": app.memory_bytes(),
                 "pending_tasks": app.pending_tasks(), "nodes": nodes, "focus":frame.focus_order(),
                 "reused": frame.stats.reused, "renders":frame.stats.rendered_components,
@@ -41,6 +48,19 @@ pub(super) fn inspect(app: &Runtime, as_json: bool) {
             app.memory_bytes() / 1024,
             app.pending_tasks()
         );
+        for m in app.modules() {
+            println!(
+                "module {} · #{} · {} · {}",
+                m.id(),
+                m.slot(),
+                m.bundle().entry(),
+                if app.is_mounted(m.id()) {
+                    "active"
+                } else {
+                    "dormant"
+                }
+            );
+        }
         for row in &nodes {
             let depth = row["depth"].as_u64().unwrap_or(0);
             println!(

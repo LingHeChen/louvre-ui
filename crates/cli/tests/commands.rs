@@ -116,6 +116,7 @@ fn plugin_install_manage_rollback_and_reinstall() {
     let source = root.path().join("sample");
     ok("new", &app, &[]);
     ok("new", &source, &["--plugin"]);
+    assert!(ok("check", &source, &[]).contains("static plugin"));
     let path = source.to_str().unwrap();
     plugin(&app, &["add", path], true);
     assert!(plugin(&app, &["list"], true).contains("sample  enabled"));

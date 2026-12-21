@@ -231,3 +231,83 @@ fn removing_a_worker_module_cancels_without_closing_host_wakeups() -> Result<()>
     assert_eq!(label(&app, "timer"), "7");
     Ok(())
 }
+
+#[test]
+fn reinstallation_in_a_temporarily_hidden_slot_is_deferred() -> Result<()> {
+    let mut app = Runtime::load(APP)?;
+    app.mount_module(module("p", "left", PANEL))?;
+    app.dispatch("tap", Event::Press)?;
+    app.unmount_module("p")?;
+    assert!(app.mount_module(module("p", "left", "return {")).is_err());
+    app.mount_module(module("p", "left", PANEL))?;
+    assert!(!app.is_mounted("p"));
+    app.dispatch("tap", Event::Press)?;
+    assert!(app.is_mounted("p"));
+    assert!(app.mount_module(module("q", "unknown", PANEL)).is_err());
+    Ok(())
+}
+
+#[test]
+fn replacing_a_module_resets_only_its_animation_clock() -> Result<()> {
+    let animated = r#"return require("ui").Text{id="pulse",text="animated",
+        animate={key="pulse",property="opacity",duration_ms=1000,from=0,to=1}}"#;
+    let mut app = Runtime::load(APP)?;
+    for (name, point) in [("a", "left"), ("b", "right")] {
+        app.mount_module(module(name, point, animated))?;
+    }
+    let mut renderer = Headless::default();
+    app.render(&mut renderer);
+    let a = app.module_id("a", "pulse").unwrap();
+    let b = app.module_id("b", "pulse").unwrap();
+    renderer.tick(Duration::from_millis(250));
+    assert_eq!(renderer.animation(&a), Some(0.25));
+    app.reload_module("a", Bundle::single(animated)?)?;
+    app.render(&mut renderer);
+    assert_eq!(renderer.animation(&a), None);
+    assert_eq!(renderer.animation(&b), Some(0.25));
+    let new = app.module_id("a", "pulse").unwrap();
+    assert_eq!(renderer.animation(&new), Some(0.));
+    renderer.tick(Duration::from_millis(250));
+    assert_eq!(renderer.animation(&new), Some(0.25));
+    assert_eq!(renderer.animation(&b), Some(0.50));
+    Ok(())
+}
+
+#[test]
+fn retired_module_generations_release_row_sources_and_subscriptions() -> Result<()> {
+    let references = Rc::new(RefCell::new(Vec::new()));
+    let rows = references.clone();
+    let mut host = Host::new();
+    host.register_event("refresh")?;
+    host.register_rows("rows", move |_: ()| {
+        let generation = Rc::new(String::from("row"));
+        rows.borrow_mut().push(Rc::downgrade(&generation));
+        Ok(luau_ui::Rows::new(1, move |_| {
+            luau_ui::Row::new("key", [generation.as_str()])
+        }))
+    })?;
+    let code = r#"local ui,h=require("ui"),require("host")
+        local source=h.call("rows")
+        return ui.component{key="resources",
+            onMount=function() h.listen("event","refresh",function() end) end,
+            render=function()return ui.VirtualList{id="table",source=source}end}"#;
+    let mut app = host.load(APP)?;
+    app.mount_module(module("list", "left", code).grant("rows").grant("refresh"))?;
+    for _ in 0..50 {
+        app.reload_module("list", Bundle::single(code)?)?;
+        assert_eq!(app.resources().listeners, 1);
+        assert_eq!(
+            references
+                .borrow()
+                .iter()
+                .filter(|w| w.strong_count() != 0)
+                .count(),
+            1
+        );
+    }
+    app.unmount_module("list")?;
+    assert_eq!(app.resources(), Default::default());
+    assert_eq!(references.borrow().len(), 51);
+    assert!(references.borrow().iter().all(|w| w.upgrade().is_none()));
+    Ok(())
+}

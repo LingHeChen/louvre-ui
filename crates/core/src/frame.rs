@@ -87,6 +87,22 @@ pub struct Node {
     pub children: Vec<Rc<Node>>,
 }
 impl Node {
+    /// Origin of a projected node, or None for a host node.
+    pub fn module_name(&self) -> Option<&str> {
+        self.id
+            .strip_prefix("@module/")?
+            .split_once('/')
+            .map(|(name, _)| name)
+    }
+
+    /// The source-level id, without any mount or page generation.
+    pub fn local_id(&self) -> &str {
+        self.id
+            .strip_prefix("@module/")
+            .and_then(|id| id.splitn(4, '/').nth(3))
+            .unwrap_or(&self.id)
+    }
+
     pub(crate) fn has_slot(&self, id: &str) -> bool {
         self.contains_slot
             && ((self.slot && self.id == id)

@@ -123,3 +123,15 @@ fn no_ambient_imports_global_writes_or_internal_sdk_access() -> Result<()> {
     assert!(Bundle::single("x".repeat(Bundle::MAX_BYTES + 1)).is_err());
     Ok(())
 }
+
+#[test]
+fn nested_validation_points_to_the_leaf_control() -> Result<()> {
+    let source = "local ui=require('ui')\nreturn ui.Column {\n ui.Row {\n  ui.Text {style={opacity=2}},\n },\n}";
+    let error = Host::new()
+        .load_bundle(Bundle::single(source)?.with_debug(true))
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(error.starts_with("app.luau:4  ui.Text"), "{error}");
+    Ok(())
+}

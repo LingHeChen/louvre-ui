@@ -18,5 +18,4 @@ luau-ui-plugins.workspace = true
 luau-ui-gpui = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
-
 tempfile = "3"

@@ -88,6 +88,7 @@ pub(crate) struct Scheduler {
     pub resources: Resources,
     serial: u64,
     workers: Workers,
+    outstanding: usize,
     jobs: HashMap<u64, Pending>,
     queue: VecDeque<(u64, Work)>,
     send: mpsc::Sender<Response>,
@@ -101,6 +102,7 @@ impl Scheduler {
             resources: Resources::default(),
             serial: 0,
             workers,
+            outstanding: 0,
             jobs: HashMap::new(),
             queue: VecDeque::new(),
             send,
@@ -216,13 +218,18 @@ impl Scheduler {
 
     fn launch(&mut self) {
         // Only the owning UI thread increments running. Workers decrement it.
-        while self.workers.running.load(Ordering::Acquire) < PARALLELISM {
+        // Also bound completed but undrained results when the UI keeps
+        // superseding requests without polling between dispatches.
+        while self.outstanding < PARALLELISM
+            && self.workers.running.load(Ordering::Acquire) < PARALLELISM
+        {
             let Some((id, work)) = self.queue.pop_front() else {
                 break;
             };
             let token = self.jobs[&id].cancel.clone();
             let send = self.send.clone();
             let workers = self.workers.clone();
+            self.outstanding += 1;
             workers.running.fetch_add(1, Ordering::AcqRel);
             let spawn = std::thread::Builder::new()
                 .name("ui-worker".into())
@@ -245,6 +252,8 @@ impl Scheduler {
     pub(crate) fn take_ready(&mut self) -> Option<(Owner, Function, Result<serde_json::Value>)> {
         self.launch();
         while let Ok((id, result)) = self.receive.try_recv() {
+            self.outstanding -= 1;
+            self.launch();
             if let Some(job) = self.jobs.remove(&id) {
                 return Some((job.key.0, job.callback, result));
             }

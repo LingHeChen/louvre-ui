@@ -101,6 +101,7 @@ pub(crate) struct Modules {
     pub items: Vec<Mount>,
     serial: u64,
     branches: Branches,
+    dormant: HashSet<String>,
 }
 
 impl Modules {
@@ -147,6 +148,7 @@ impl Modules {
             let visible = root.root.has_slot(&spec.slot);
             let change = if !visible {
                 if require_slots
+                    && !self.dormant.contains(&spec.slot)
                     && old.is_none_or(|(_, m)| m.spec.slot != spec.slot || m.instance.is_some())
                 {
                     return Err(Error::new(format!(
@@ -154,7 +156,7 @@ impl Modules {
                         spec.id, spec.slot
                     )));
                 }
-                if old.is_some_and(|(_, m)| m.spec != spec) {
+                if old.is_none_or(|(_, m)| m.spec != spec) {
                     host.restricted(spec.grants.iter().map(String::as_str))?;
                     spec.bundle.check_syntax()?;
                 }
@@ -225,6 +227,17 @@ impl Modules {
         }
         switch_host(&mut warnings);
         self.serial = plan.serial;
+        // Keep track of the most recently hidden extension points even
+        // when the host temporarily unregisters their last contribution.
+        for (spec, change) in &plan.changes {
+            if matches!(change, Change::Dormant) {
+                if self.dormant.len() < Module::MAX_MODULES {
+                    self.dormant.insert(spec.slot.clone());
+                }
+            } else {
+                self.dormant.remove(&spec.slot);
+            }
+        }
         self.items = plan
             .changes
             .into_iter()

@@ -199,6 +199,7 @@ struct View {
     root: gpui::Entity<ComponentView>,
     scope: u64,
     error: Option<String>,
+    reload_error: Option<String>,
     accessibility: accessibility::Bridge,
     autofocus: bool,
     inspector: Option<inspector::Inspector>,
@@ -270,7 +271,12 @@ impl View {
                     .update(|window, cx| {
                         view.update(cx, |this, cx| match request {
                             Request::Update(apply) => {
-                                let error = match apply(&mut this.runtime) {
+                                let result = apply(&mut this.runtime);
+                                if this.inspector.is_some() {
+                                    this.reload_error =
+                                        result.as_ref().err().map(ToString::to_string);
+                                }
+                                let error = match result {
                                     Ok(warning) => {
                                         window.set_window_title(&this.runtime.frame().title);
                                         warning
@@ -296,6 +302,7 @@ impl View {
             scope,
             accessibility,
             error: None,
+            reload_error: None,
             autofocus: true,
             inspector: desktop.inspector.then(inspector::Inspector::default),
         }
@@ -303,7 +310,9 @@ impl View {
 
     fn refresh(&mut self, error: Option<Error>, cx: &mut Context<Self>) {
         let previous = self.error.take();
-        self.error = error.map(|e| e.to_string());
+        self.error = error
+            .map(|e| e.to_string())
+            .or_else(|| self.reload_error.clone());
         if self.runtime.render(&mut Surface {
             root: &mut self.root,
             scope: &mut self.scope,
@@ -397,11 +406,32 @@ impl Render for View {
                         .bg(rgb(0x8c2034))
                         .text_color(rgb(0xffffff))
                         .text_sm()
-                        .id("ui-diagnostic")
-                        .max_h(px(144.))
-                        .overflow_y_scroll()
+                        .flex()
+                        .gap_3()
                         .occlude()
-                        .child(msg.clone()),
+                        .child(
+                            div()
+                                .id("ui-diagnostic")
+                                .flex_1()
+                                .min_w_0()
+                                .max_h(px(116.))
+                                .overflow_y_scroll()
+                                .child(msg.clone()),
+                        )
+                        .child(
+                            div()
+                                .id("dismiss-ui-diagnostic")
+                                .cursor_pointer()
+                                .rounded_md()
+                                .px_2()
+                                .hover(|s| s.bg(rgb(0x6d1929)))
+                                .child("关闭")
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.error = None;
+                                    view.reload_error = None;
+                                    cx.notify();
+                                })),
+                        ),
                 )
             })
     }

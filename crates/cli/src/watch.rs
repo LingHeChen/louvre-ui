@@ -1,7 +1,48 @@
 use super::{Project, Result};
 use luau_ui::Error;
 use luau_ui_gpui::Desktop;
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant, SystemTime},
+};
+
+#[derive(PartialEq, Eq)]
+struct Stamp {
+    modified: SystemTime,
+    size: u64,
+    kind: std::fs::FileType,
+}
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    let stat = std::fs::symlink_metadata(path).ok()?;
+    Some(Stamp {
+        modified: stat.modified().ok()?,
+        size: stat.len(),
+        kind: stat.file_type(),
+    })
+}
+
+struct Files(Vec<(PathBuf, Option<Stamp>)>, Instant);
+impl Files {
+    fn collect(project: &Project, root: &Path) -> Self {
+        Self(
+            project
+                .watch_paths(root)
+                .into_iter()
+                .map(|path| {
+                    let mark = stamp(&path);
+                    (path, mark)
+                })
+                .collect(),
+            Instant::now(),
+        )
+    }
+    fn unchanged(&self) -> bool {
+        // Periodic content comparison also handles coarse timestamps.
+        self.1.elapsed() < Duration::from_secs(4)
+            && self.0.iter().all(|(path, mark)| stamp(path) == *mark)
+    }
+}
 
 pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
     if !dev {
@@ -9,7 +50,8 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
     }
     let desktop = Desktop::new().with_inspector();
     let handle = desktop.handle();
-    let read = move || Project::read(&path, true).map_err(|e| e.to_string());
+    let location = path.clone();
+    let read = move || Project::read(&location, true).map_err(|e| e.to_string());
     let initial = read();
     let app = match initial
         .as_ref()
@@ -28,9 +70,13 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
         .spawn(move || {
             let mut sent = initial;
             let mut previous = sent.clone();
+            let mut files = sent.as_ref().ok().map(|p| Files::collect(p, &path));
             while !handle.is_closed() {
                 // Two matching snapshots debounce partial saves and rename-on-write editors.
                 std::thread::sleep(Duration::from_millis(180));
+                if files.as_ref().is_some_and(Files::unchanged) {
+                    continue;
+                }
                 let current = read();
                 if current != sent && current == previous {
                     let next = current.clone();
@@ -41,8 +87,43 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
                         sent = current.clone();
                     }
                 }
+                files = if current == sent {
+                    current.as_ref().ok().map(|p| Files::collect(p, &path))
+                } else {
+                    None
+                };
                 previous = current;
             }
         })?;
     Ok(desktop.run(app)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idle_watcher_notices_plugins_imports_and_catalog_edits() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("app");
+        crate::project::scaffold(&root)?;
+        let p = Project::read(&root, true)?;
+        let files = Files::collect(&p, &root);
+        assert!(files.unchanged());
+        std::fs::write(root.join("src/counter.luau"), "--changed")?;
+        assert!(!files.unchanged());
+        let files = Files::collect(&p, &root);
+        std::fs::write(root.join("plugins.json"), "{}")?;
+        assert!(!files.unchanged());
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/workbench");
+        let p = Project::read(&base, true)?;
+        for rel in [
+            "src/articles.luau",
+            "plugins/goal/plugin.json",
+            "plugins/statistics/src/metrics.luau",
+        ] {
+            assert!(p.watch_paths(&base).contains(&base.join(rel)), "{rel}");
+        }
+        Ok(())
+    }
 }

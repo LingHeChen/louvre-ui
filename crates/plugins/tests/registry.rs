@@ -180,3 +180,21 @@ fn neither_requested_nor_host_granted_alone_is_sufficient() -> Result<()> {
     assert_eq!(app.frame().find("panels").unwrap().children[0].text, "ok");
     Ok(())
 }
+
+#[test]
+fn updates_preserve_a_separate_host_module_even_when_all_plugins_are_removed() -> Result<()> {
+    let mut r = registry();
+    r.register(package(spec("sample"), CODE)?, Access::enabled())?;
+    let mut app = r.start(&Host::new(), Bundle::single(ROOT)?)?;
+    app.mount_module(luau_ui::Module::new(
+        "local",
+        "panels",
+        Bundle::single(CODE)?,
+    ))?;
+    app.dispatch_module("local", "tap", Event::Press)?;
+    let local = app.module_id("local", "tap").unwrap();
+    r.update(&mut app, |r| r.remove("sample").map(drop))?;
+    assert_eq!(app.modules().count(), 1);
+    assert_eq!(app.frame().find(&local).unwrap().text, "1");
+    Ok(())
+}
