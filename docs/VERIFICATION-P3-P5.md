@@ -31,6 +31,12 @@ target/release/luau-ui inspect examples/workbench --json
 
 检查脚本另建两个独立 Cargo 工作区，核心宿主输出 `42`，插件宿主输出 `Plugin released, host widget retained`。`cargo tree` 验证核心的正常与构建依赖不包含桌面后端、插件管理器、CLI 或示例。CLI 默认功能也不引入 GPUI。[模块文档](MODULES.md)中的 Rust 宿主在第三个独立目录中编译运行通过。
 
+## 独立构建和运行
+
+从 Git 导出源码，指定空的 `CARGO_TARGET_DIR`，设置 `CARGO_NET_OFFLINE=true`，使用本机已缓存的依赖。先运行 `scripts/check.sh --core`，63 项通过。再从同一份源码编译 GPUI，执行 `scripts/check.sh --desktop`，73 项通过，0 项失败、0 项忽略。两次检查均运行了类型分析器和独立宿主示例。验证不需要轻办或原型工程参与编译。
+
+另外将 Release CLI 和类型分析器复制到工作区以外的临时目录，在带空格的中文路径中创建应用。安装 `notebook` 插件并移除原始副本后，应用仍能通过类型检查，加载 14 个节点和一个定时器。把插件 API 要求改为 `^99.0` 后检查失败，授权表保持不变。停用后宿主保留 8 个节点，修复并启用后恢复 14 个节点。
+
 ## macOS 实际窗口
 
 通过 `scripts/macos-demo.sh --release workbench` 生成本地开发包。在单独的测试副本上修改脚本，避免留下故意损坏的插件。窗口操作在原生应用中完成，和自动化断言分开记录。
