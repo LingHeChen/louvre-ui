@@ -130,6 +130,10 @@ def main():
         bin_path = installed / binary.name
         if bin_path.read_bytes() != binary.read_bytes():
             raise SystemExit("CLI changed in transit")
+        for topic, phrase in (("stdlib", "state"), ("http", "add http --native"), ("env", "[env]")):
+            help_text = subprocess.check_output([bin_path, "help", topic], cwd=installed, timeout=15)
+            if phrase.encode("utf-8") not in help_text:
+                raise SystemExit(f"Missing offline help for {topic}")
         for example in ("examples/package-lab", "examples/network"):
             subprocess.run([bin_path, "install", example, "--locked", "--offline"],
                            cwd=installed, check=True, timeout=60)

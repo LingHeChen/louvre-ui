@@ -10,6 +10,7 @@
 
 ```sh
 ./louvre-ui --version
+./louvre-ui help stdlib
 ./louvre-ui dev examples/hello.luau
 ```
 

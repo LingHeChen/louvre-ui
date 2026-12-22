@@ -7,6 +7,7 @@ mod native;
 #[cfg(feature = "desktop")]
 mod package;
 mod project;
+mod reference;
 mod scripts;
 mod stdlib;
 #[cfg(feature = "desktop")]
@@ -31,6 +32,7 @@ Usage
   louvre-ui new PATH [--plugin]                       Create a .luau file or a typed project
   louvre-ui migrate [DIRECTORY]                      Create louvre.toml from ui.json
   louvre-ui sdk [DIRECTORY]                          Install or refresh editor types
+  louvre-ui help stdlib|MODULE                       Browse available Luau modules offline
   louvre-ui check [PATH] [--types]                   Validate a script, project or plugin
   louvre-ui inspect [PATH] [--json]                  Inspect the first headless frame
   louvre-ui run [PATH]                               Run a .luau file or desktop project
@@ -56,8 +58,9 @@ Project dependencies
   louvre-ui revoke NAME                             Revoke this native digest locally across projects
   louvre-ui list [DIR]                              List locked packages and checksums
   louvre-ui pack DIR [-o FILE.lvpk]                 Build a distributable library archive
-  Use --project DIR to select another project. Bundled libraries: json, classic,
-  sqlite and regex. Native workers are trusted local programs.
+  Use --project DIR to select another project. Native workers are trusted local programs.
+  Bundled Lua packages include json and classic. Add sqlite, regex, http, ws, sse,
+  tcp, udp and tray with --native. See 'louvre-ui help http' for network grants.
 
 Local plugins
   louvre-ui plugin list [--project DIR]
@@ -105,6 +108,17 @@ fn run() -> Result<ExitCode> {
             watch::open(contents.join("Resources/app"), true)?;
             return Ok(ExitCode::SUCCESS);
         }
+    }
+    if command == "help"
+        && let Some(name) = args.peek().and_then(|s| s.to_str())
+        && !matches!(name, "-h" | "--help")
+    {
+        let topic = reference::lookup(name)?;
+        if args.nth(1).is_some() {
+            return Err("expected a single module name".into());
+        }
+        println!("{topic}");
+        return Ok(ExitCode::SUCCESS);
     }
     if matches!(command, "" | "-h" | "--help" | "help")
         || args

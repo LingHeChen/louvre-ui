@@ -17,6 +17,17 @@ macOS 可用 `shasum -a 256 文件名`，Linux 可用 `sha256sum 文件名`，Po
 
 以下示例假定 CLI 所在目录已在 PATH 中。也可以直接使用可执行文件的绝对路径。自定义命令中的 `louvre-ui` 会优先从当前 CLI 所在目录查找。
 
+## 查询标准库
+
+```sh
+louvre-ui help stdlib
+louvre-ui help env
+louvre-ui help http
+louvre-ui help async
+```
+
+`help stdlib` 离线列出可直接导入的模块和按需安装的包。指定名称可以查看导入方式、安装命令、权限示例和接口。完整用法见[标准库与权限](STANDARD-LIBRARY.md)。
+
 ## 单文件与项目
 
 ```sh

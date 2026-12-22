@@ -17,7 +17,7 @@ use std::{
     process::Command,
 };
 
-const SDK: [(&str, &str); 33] = [
+pub(crate) const SDK: [(&str, &str); 33] = [
     ("app.luau", include_str!("../sdk/app.luau")),
     ("base64.luau", include_str!("../sdk/base64.luau")),
     ("clipboard.luau", include_str!("../sdk/clipboard.luau")),
