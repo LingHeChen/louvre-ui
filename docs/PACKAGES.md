@@ -1,6 +1,6 @@
 # 项目包与原生扩展
 
-Louvre UI v0.3.0 的[预编译 CLI](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.3.0) 可以安装纯 Lua、Luau 库和带预编译程序的原生扩展。应用开发者只需要目标平台的 CLI。Rust 扩展作者负责在发布前编译各平台的程序。
+Louvre UI v0.4.0 的[预编译 CLI](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) 可以安装纯 Lua、Luau 库和带预编译程序的原生扩展。应用开发者只需要目标平台的 CLI。Rust 扩展作者负责在发布前编译各平台的程序。
 
 ## 先运行一个完整项目
 
@@ -23,7 +23,18 @@ Louvre UI v0.3.0 的[预编译 CLI](https://github.com/LingHeChen/louvre-ui/rele
 | `sqlite` | 内置 [rusqlite 0.32.1](../extensions/sqlite) 和 SQLite | `open`、`db:execute`、`db:query`、`db:queryAsync`、`db:close` |
 | `csv` | 独立发布的 [Rust csv 1.4.0](../extensions/csv) | `parse`、`encode`、`parseAsync` |
 
-Louvre 包版本描述其 Luau 接口和发布内容。例如 `csv@1.0.0` 使用 `csv` crate 1.4.0。各程序无需系统安装 SQLite 或 Lua。原生能力在扩展进程里运行，只有首次调用时才启动。
+Louvre 包版本描述其 Luau 接口和发布内容。例如 `csv@1.0.0` 使用 `csv` crate 1.4.0。各程序无需系统安装 SQLite 或 Lua。表中的原生扩展在独立进程里运行，只有首次调用时才启动。
+
+## 网络和托盘
+
+`http`、`ws`、`tcp`、`udp`、`sse` 和 `tray` 由桌面 CLI 提供预编译服务，安装时同样会记录来源、版本和摘要。这些服务在应用内运行，`sqlite`、`regex` 和 `csv` 使用独立的原生进程。网络来源和托盘权限仍需在 `louvre.toml` 中单独声明。
+
+```sh
+louvre-ui add http --native --offline
+louvre-ui add tray --native --offline
+```
+
+参见[完整的网络项目](../examples/network/louvre.toml)和[标准库](STANDARD-LIBRARY.md)。已有 v0.3.0 项目的锁文件可以继续使用。为新增内置模块所用的名称与项目包重名时，请明确用 `@pkg/包名` 或 `@sdk/模块名` 区分。
 
 ## 创建自己的项目
 
@@ -57,10 +68,10 @@ return ui.Text{result.name .. "  ¥" .. tostring(result.amount)}
 
 ### 试用独立发布的 CSV 扩展
 
-先核对[本次发布](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.3.0)的来源、[实现](../extensions/csv/src/main.rs)和 `SHA256SUMS`。`add --native` 会信任选中的外部扩展摘要。可在命令末尾附加 `--sha256` 和从可信渠道获取的 64 位小写十六进制摘要，在写入授权前验证。
+先核对[本次发布](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0)的来源、[实现](../extensions/csv/src/main.rs)和 `SHA256SUMS`。`add --native` 会信任选中的外部扩展摘要。可在命令末尾附加 `--sha256` 和从可信渠道获取的 64 位小写十六进制摘要，在写入授权前验证。
 
 ```sh
-louvre-ui add csv@1.0.0 --native --registry https://github.com/LingHeChen/louvre-ui/releases/download/v0.3.0/registry.toml
+louvre-ui add csv@1.0.0 --native --registry https://github.com/LingHeChen/louvre-ui/releases/download/v0.4.0/registry.toml
 louvre-ui list
 ```
 
@@ -72,7 +83,7 @@ local text = csv.encode({"sku", "note"}, {{"ORD-301", "中文, flower"}})
 assert(csv.parse(text)[1].note == "中文, flower")
 ```
 
-同一[索引](https://github.com/LingHeChen/louvre-ui/releases/download/v0.3.0/registry.toml)还提供 `json` 和 `classic` 的独立包。离线分发可把索引和相邻的 `.lvpk` 文件一起放进 `vendor/`，再用 `--registry vendor/registry.toml`。也可以直接执行 `louvre-ui add csv --native --path vendor/csv-1.0.0.lvpk`。
+同一[索引](https://github.com/LingHeChen/louvre-ui/releases/download/v0.4.0/registry.toml)还提供 `json` 和 `classic` 的独立包。离线分发可把索引和相邻的 `.lvpk` 文件一起放进 `vendor/`，再用 `--registry vendor/registry.toml`。也可以直接执行 `louvre-ui add csv --native --path vendor/csv-1.0.0.lvpk`。
 
 ## 清单、锁文件和缓存
 
@@ -86,7 +97,7 @@ classic = "^1.0"
 [native-dependencies]
 sqlite = "^1.0"
 regex = "^1.0"
-csv = { version = "=1.0.0", registry = "https://github.com/LingHeChen/louvre-ui/releases/download/v0.3.0/registry.toml" }
+csv = { version = "=1.0.0", registry = "https://github.com/LingHeChen/louvre-ui/releases/download/v0.4.0/registry.toml" }
 ```
 
 | 目的 | 命令 |

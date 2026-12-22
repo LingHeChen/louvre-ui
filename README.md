@@ -2,7 +2,7 @@
 
 用 Luau 写原生桌面界面，保存脚本后预览变化。Louvre UI 的预编译 CLI 内置 Luau 和 GPUI，运行、调试、打包都无需安装 Rust、Node.js 或 Luau 解释器。需要接入本地引擎时，可以在 Rust 宿主中注册数据、系统能力和后台任务。
 
-[下载 v0.3.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.3.0) · [CLI 手册](docs/CLI.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
+[下载 v0.4.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) · [CLI 手册](docs/CLI.md) · [标准库与权限](docs/STANDARD-LIBRARY.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
 
 ## 两分钟打开一个窗口
 
@@ -22,6 +22,19 @@
 ```
 
 成品在 `examples/dist/`。macOS 生成 `hello.app`，Windows 生成 `hello.exe`，Linux 生成 `hello`。程序包含当前平台的运行时与 Luau 字节码，可以单独移动和启动。详细平台要求、签名状态和 DMG 命令见[打包说明](docs/CLI.md#打包与分发)。
+
+## 体验异步任务、桌面窗口和 HTTP
+
+```sh
+./louvre-ui dev examples/async.luau
+./louvre-ui dev examples/desktop
+./louvre-ui install examples/network --locked --offline
+./louvre-ui dev examples/network
+```
+
+每次关闭窗口后再运行下一条命令。[并行加载](examples/async.luau) 演示全局 `async` 和 `await` 以及 `task.all`。[纸笺](examples/desktop) 支持文件选择、草稿、右键菜单和跨窗口预览。[网络示例](examples/network) 可在运行时发起和取消 HTTPS 请求。
+
+在自己的项目中，`require("env")`、`require("state")`、`require("fs")` 等 31 个模块可以直接使用，另有 10 个库按需添加。例如 `louvre-ui add http --native --offline` 后在 `[permissions].network` 声明目标。独立应用按依赖选择运行时。详见[标准库手册](docs/STANDARD-LIBRARY.md)。
 
 ## 在订单应用里试用 Lua 和 Rust 包
 

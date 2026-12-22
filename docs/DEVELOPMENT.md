@@ -25,17 +25,32 @@ louvre-ui --help
 
 `LOUVRE_NATIVE_DIR` 仅在编译 CLI 时指定，PowerShell 使用 `$env:LOUVRE_NATIVE_DIR = (Resolve-Path target/release).Path`。省略后仍可使用纯脚本和兼容本平台的外部包，`sqlite` 与 `regex` 两个内置原生包需要带对应程序的 CLI。官方预编译版已包含它们。
 
+需要复现发行 CLI 的精简运行时，在仓库根目录执行以下命令。脚本用本机 Cargo 构建四种能力组合，优先使用 zstd 压缩，未安装时使用 zlib。构建过程中会更新 `target/release/louvre-ui`，最后一条 Cargo 命令负责生成完整 CLI。
+
+```sh
+cargo build --release --locked -p louvre-sqlite -p louvre-regex
+python3 -B scripts/build_runtimes.py target/release/runners.bin
+export LOUVRE_NATIVE_DIR="$PWD/target/release"
+export LOUVRE_RUNTIME_ARCHIVE="$PWD/target/release/runners.bin"
+cargo build --release --locked -p louvre-cli --features desktop
+```
+
+省略 `LOUVRE_RUNTIME_ARCHIVE` 时使用当前 CLI 作为可执行模板，生成的应用会更大。安装预编译版无需执行这些步骤。
+
 ## 文件和类型
 
 | 文件 | 用途 |
 | --- | --- |
-| `louvre.toml` | 指定入口、扩展点、应用元数据、资源和自定义命令 |
+| `louvre.toml` | 指定入口、依赖、环境配置、权限、扩展点、应用元数据、资源和自定义命令 |
+| `.env`、`.env.development`、`.env.production` | 声明 `[env]` 后加载，优先级和本机配置见[标准库](STANDARD-LIBRARY.md) |
 | `src/main.luau` | 返回根控件或 `ui.app`，可以相对导入其他文件 |
 | `src/counter.luau` | 演示具名状态和独立组件 |
 | `.luaurc`、`.louvre-ui/` | 将 `@sdk` 解析到生成的类型定义，供 Luau 编辑器和静态分析器使用 |
 | `louvre.lock` | 提交到版本库，锁定应用依赖、来源和内容摘要 |
 | `.louvre/` | 项目本地包缓存和 `@pkg` 类型定义，由 `install` 重建 |
 | `plugins.json`、`plugins/` | 可选的宿主授权表与插件代码，详见[插件管理](PLUGINS.md) |
+
+`check --types` 在隔离的副本中为 `async`、`await` 添加类型，识别直接导入、`@sdk` 和 `@pkg`。项目声明的同名包优先于内置模块，`@sdk/state` 总是指向内置状态库。编辑器对全局函数的提示取决于所用的 Luau 插件。
 
 编辑器需要支持 Luau 与 `.luaurc` 别名。启用 `--!strict`，用 `require("@sdk/ui")` 和 `require("@sdk/host")` 获得状态泛型、控件属性、样式、事件和宿主 API 提示。可以用 `louvre-ui sdk my-app` 刷新生成的定义。命令会拒绝覆盖手写文件或已有的不同别名配置。运行时始终使用二进制内嵌的 SDK，生成的文件只用于分析。
 
@@ -70,7 +85,7 @@ louvre-ui check examples/workbench/plugins/goal --types
 2. 宿主重新解析整个插件计划。只有内容、挂载位置或授权发生变化的部分需要新 VM。一个插件中的多个入口共用源码包，修改该包里的文件可能重建这个插件的所有入口。
 3. 初次打开的代码有错时，开发窗口显示错误并等待保存。已有界面遇到新代码报错时继续使用上一个成功版本。诊断包含模块名、文件行号和可用的源码片段，修复后自动消失，也可以手动关闭。
 4. 模块身份和权限不变时，匹配同名且类型相同的字符串、数字和布尔状态。把需要迁移的 `ui.state` 放在入口或启动时就会执行的文件顶层。闭包、普通表、正在进行的异步任务和被替换实例的编辑选区不会迁移。未变的兄弟实例保留焦点、编辑器和动画。
-5. 关闭最后一个窗口后结束监听。宿主嵌入时可自行接入文件系统或其他来源，调用 `DesktopHandle::update` 提交 `Send` 闭包。入队成功后仍需在 UI 线程上完成验证和提交。
+5. 主窗口提交新脚本后，已打开的子窗口按各自入口重新加载。主窗口关闭后停止监听。宿主嵌入时可自行接入文件系统或其他来源，调用 `DesktopHandle::update` 提交 `Send` 闭包。入队成功后仍需在 UI 线程上完成验证和提交。
 
 ## 调试两种场景
 
@@ -91,8 +106,13 @@ cargo build --release --locked -p louvre-csv
 cargo build --release --locked -p louvre-cli --features desktop
 python3 -B scripts/assemble_registry.py target/release/louvre-ui target/release target/local-registry --single --fixture
 python3 -B scripts/smoke_packages.py target/release/louvre-ui target/local-registry --desktop
+python3 -B scripts/smoke_stdlib.py target/release/louvre-ui --desktop
+# 下行需要使用上文构建的四套运行时
+python3 -B scripts/smoke_profiles.py target/release/louvre-ui --desktop
 ```
 
 [构建流水线](../.github/workflows/cli.yml) 汇总四个目标的 CSV 程序，只在 Linux 生成一次跨平台测试项目和锁文件。每端都用移除 Cargo、rustc 和已有 CLI 的 PATH 重新安装、测试缓存与授权、打包，再删除源目录和旧用户配置，运行移动后的独立应用。Windows 读取原生窗口，Linux 用 Xvfb 和软件渲染。托管 Mac 测试首帧和签名，已登录的 Mac 另用 `--desktop` 检查窗口。
+
+标准库验收脚本检查环境配置、异步请求、应用存储、进程授权、菜单、子窗口重载以及独立成品。`--ci-clipboard` 会实际写入系统剪贴板，`--keys` 会发送按键和鼠标事件，两者仅供隔离的桌面测试环境使用。
 
 发布后可手动运行[下载验收](../.github/workflows/verify-release.yml)，传入已核对的 `SHA256SUMS` 文件自身的 SHA-256。它使用公开地址下载成品和索引。相同的本机命令是 `python3 -B scripts/verify_release.py <摘要> --desktop`。在支持 Rosetta 的 Apple Silicon 上附加 `--arch x64` 可检查 Intel 包。应用开发者只用下载 CLI，以上制作者脚本不参与日常运行。
