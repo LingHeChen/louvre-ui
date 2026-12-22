@@ -78,12 +78,24 @@ fn rewrite(code: &str, visible: &Names) -> String {
             }
             if let Some(q @ ('"' | '\'')) = s.chars().next()
                 && let Some((name, _)) = s[1..].split_once(q)
-                && visible.contains_key(name)
             {
-                let at = code.len() - s.len() + 1;
-                result.push_str(&code[from..at]);
-                result.push_str("@pkg/");
-                from = at;
+                let prefix = if visible.contains_key(name) {
+                    Some("@pkg/")
+                } else if name != "globals"
+                    && super::SDK
+                        .iter()
+                        .any(|(path, _)| path.strip_suffix(".luau") == Some(name))
+                {
+                    Some("@sdk/")
+                } else {
+                    None
+                };
+                if let Some(prefix) = prefix {
+                    let at = code.len() - s.len() + 1;
+                    result.push_str(&code[from..at]);
+                    result.push_str(prefix);
+                    from = at;
+                }
             }
             pos += 7;
             continue;
@@ -91,6 +103,26 @@ fn rewrite(code: &str, visible: &Names) -> String {
         pos += 1;
     }
     result.push_str(&code[from..]);
+    // Keep line numbers stable, including any --!strict or lint directives.
+    let mut preamble = String::new();
+    for global in ["async", "await"] {
+        if code
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .any(|token| token == global)
+        {
+            preamble.push_str(&format!(
+                "local {global}=require(\"@sdk/globals\").{global};local _={global};"
+            ));
+        }
+    }
+    if !preamble.is_empty() {
+        let at = result
+            .split_inclusive('\n')
+            .take_while(|s| s.trim_start().starts_with("--!") || s.trim().is_empty())
+            .map(str::len)
+            .sum();
+        result.insert_str(at, &preamble);
+    }
     result
 }
 
@@ -124,6 +156,11 @@ pub(crate) fn definitions<'a>(
     Ok(output)
 }
 
+pub(super) fn needs_sdk(bundle: &Bundle) -> bool {
+    let empty = Names::new();
+    bundle.files().values().any(|s| rewrite(s, &empty) != *s)
+}
+
 pub(super) fn mirror(dest: &Path, bundle: &Bundle, installed: &Installed) -> Result<()> {
     sdk(dest)?;
     let types = dest.join(".louvre/types");
@@ -131,11 +168,14 @@ pub(super) fn mirror(dest: &Path, bundle: &Bundle, installed: &Installed) -> Res
     for (name, source) in bundle
         .files()
         .iter()
-        .filter(|(name, _)| name.starts_with("src/"))
+        .filter(|(name, _)| bundle.imports().is_empty() || name.starts_with("src/"))
     {
         let file = dest.join(name);
         fs::create_dir_all(file.parent().ok_or("missing source directory")?)?;
-        create(&file, &rewrite(source, &bundle.imports()[""]))?;
+        create(
+            &file,
+            &rewrite(source, bundle.imports().get("").unwrap_or(&Names::new())),
+        )?;
     }
     for (name, deps) in bundle.imports() {
         if name.is_empty() {

@@ -17,9 +17,15 @@ use std::{
     process::Command,
 };
 
-const SDK: [(&str, &str); 2] = [
-    ("ui.luau", include_str!("../sdk/ui.luau")),
+const SDK: [(&str, &str); 8] = [
+    ("event.luau", include_str!("../sdk/event.luau")),
+    ("globals.luau", include_str!("../sdk/globals.luau")),
     ("host.luau", include_str!("../sdk/host.luau")),
+    ("router.luau", include_str!("../sdk/router.luau")),
+    ("state.luau", include_str!("../sdk/state.luau")),
+    ("task.luau", include_str!("../sdk/task.luau")),
+    ("timer.luau", include_str!("../sdk/timer.luau")),
+    ("ui.luau", include_str!("../sdk/ui.luau")),
 ];
 
 pub(super) fn directory(path: &Path) -> Result<()> {
@@ -285,7 +291,7 @@ fn analyze_packages(
         PathBuf::from(sibling).is_file()
     };
     let temp;
-    let working = if !bundle.imports().is_empty() {
+    let working = if !bundle.imports().is_empty() || analysis::needs_sdk(bundle) {
         temp = tempfile::tempdir()?;
         analysis::mirror(temp.path(), bundle, installed)?;
         temp.path()
@@ -417,7 +423,7 @@ pub(super) fn sdk(root: &Path) -> Result<()> {
             create(&path, text)?;
         }
     }
-    // Install the alias last, after validating and writing both SDK files.
+    // Install the alias last, after validating and writing all SDK files.
     if existing.is_none() || upgrade {
         let config = serde_json::json!({"aliases": {"sdk": SDK_ALIAS, "pkg":PKG_ALIAS}});
         let mut file = tempfile::NamedTempFile::new_in(root)?;

@@ -1,5 +1,5 @@
 //! Immutable, in-memory source trees. The VM never resolves imports on disk.
-use crate::{Error, Result};
+use crate::{Error, Host, Result};
 use mlua::{Lua, Table, Value, chunk::ChunkMode};
 use std::{
     cell::RefCell,
@@ -225,10 +225,17 @@ impl Bundle {
         )
     }
 
-    pub(crate) fn evaluate(&self, lua: &Lua, globals: Table, sdk: Table) -> mlua::Result<Table> {
+    pub(crate) fn evaluate(
+        &self,
+        lua: &Lua,
+        globals: Table,
+        sdk: Table,
+        host: &Host,
+    ) -> mlua::Result<Table> {
         let loader = Rc::new(Loader {
             globals,
             sdk,
+            libraries: host.libraries.clone(),
             files: self.files.clone(),
             imports: self.imports.clone(),
             #[cfg(feature = "native-package")]
@@ -313,6 +320,7 @@ struct Loader {
     imports: Arc<Imports>,
     globals: Table,
     sdk: Table,
+    libraries: std::collections::HashMap<&'static str, &'static str>,
     files: Arc<BTreeMap<String, String>>,
     #[cfg(feature = "native-package")]
     compiled: Option<Arc<BTreeMap<String, Vec<u8>>>>,
@@ -326,9 +334,12 @@ impl Loader {
         if !cached.is_nil() {
             return Ok(cached);
         }
-        let source = self
-            .files
-            .get(path)
+        let library = path
+            .strip_prefix("@sdk/")
+            .and_then(|key| self.libraries.get(key))
+            .copied();
+        let source = library
+            .or_else(|| self.files.get(path).map(String::as_str))
             .ok_or_else(|| mlua::Error::runtime(format!("missing module: {path}")))?;
         if self.visiting.borrow().len() >= 32 {
             return Err(mlua::Error::runtime("module import depth exceeded"));
@@ -347,10 +358,26 @@ impl Loader {
             env.raw_set(
                 "require",
                 lua.create_function(move |lua, name: String| {
-                    match name.strip_prefix("@sdk/").unwrap_or(&name) {
-                        sdk @ ("ui" | "host") => loader.sdk.raw_get::<Value>(sdk),
-                        _ => loader.load(lua, &imported(&loader.imports, &origin, &name)?),
+                    let sdk = name.strip_prefix("@sdk/").unwrap_or(&name);
+                    let explicit = name.starts_with("@sdk/");
+                    let declared = library.is_none()
+                        && loader
+                            .imports
+                            .get(scope(&origin))
+                            .is_some_and(|deps| deps.contains_key(&name));
+                    if explicit || !declared {
+                        let builtin = loader.sdk.raw_get::<Value>(sdk)?;
+                        if !builtin.is_nil() {
+                            return Ok(builtin);
+                        }
+                        if loader.libraries.contains_key(sdk) {
+                            return loader.load(lua, &format!("@sdk/{sdk}"));
+                        }
                     }
+                    if library.is_some() {
+                        return Err(mlua::Error::runtime(format!("unknown SDK module {name:?}")));
+                    }
+                    loader.load(lua, &imported(&loader.imports, &origin, &name)?)
                 })?,
             )?;
             env.set_readonly(true);
@@ -359,7 +386,9 @@ impl Loader {
                 .load(source.trim_start_matches('\u{feff}'))
                 .set_mode(ChunkMode::Text);
             #[cfg(feature = "native-package")]
-            let chunk = if let Some(compiled) = &self.compiled {
+            let chunk = if let Some(compiled) = &self.compiled
+                && library.is_none()
+            {
                 lua.load(&compiled[path][..]).set_mode(ChunkMode::Binary)
             } else {
                 chunk

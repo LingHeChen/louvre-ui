@@ -4,6 +4,11 @@ local makeSnapshot = require("./runtime/snapshot")
 local makeRouter = require("./runtime/router")
 local makeTheme = require("./runtime/theme")
 local lifecycle = require("./runtime/lifecycle")
+local makeScope = require("./runtime/scope")
+local makeTasks = require("./runtime/tasks")
+local makeTimers = require("./runtime/timer")
+local makeEffects = require("./runtime/effects")
+local makeEvents = require("./runtime/event")
 
 export type Node = makeSnapshot.Node
 export type Component = makeSnapshot.Component
@@ -17,6 +22,7 @@ type Options = {
 }
 type Bridge = {
     location: (() -> string?)?,
+    threads: any, monotonic: ()->number,
     call: (string, any?) -> any, action: (string, any?) -> (),
     task: (number,string,string,any,(any,string?)->()) -> (),
     after: (number,string,number,() -> ()) -> (),
@@ -40,19 +46,8 @@ local style, setTheme, tokens = makeTheme(graph.state)
 -- even when nested in a cached parent that has no other dependencies.
 local tick = graph.computed(function() return {} end)
 local resolve, cacheable, forget = makeSnapshot(graph.computed, detach, style, function() tick:get() end)
-local owner: number? = nil
-
-local function scoped(id: number, fn: () -> ())
-    local before = owner
-    owner = id
-    local ok, err = pcall(fn)
-    owner = before
-    if not ok then error(err, 0) end
-end
-
-local function current(): number
-    return assert(owner, "effects require an event, a task callback or a lifecycle hook")
-end
+local scope = makeScope(bridge.release)
+local scoped, current = scope.scoped, scope.id
 local host = {
     call = bridge.call,
     action = function(name: string, argument: any?)
@@ -76,6 +71,9 @@ local host = {
     end,
 }
 
+local tasks, async, await, checkErrors = makeTasks(scope, host, bridge.threads)
+local timers = makeTimers(tasks, async, await, bridge.monotonic)
+local events = makeEvents(scope)
 local function control(kind: string)
     return function(props: Node?): Node
         local node: Node = if props then table.clone(props) else {}
@@ -177,10 +175,28 @@ local function dispatch(node: makeSnapshot.Handler, event: string, value: any)
     if node.onClick then node.onClick() end
 end
 
+local state: any = {
+    new=ui.state, computed=ui.computed, memo=ui.memo, batch=ui.batch,
+    invalidate=ui.invalidate, dispose=ui.dispose,
+}
+local effects = makeEffects(scope, state)
+local activeRouter: makeRouter.Router? = nil
+local function router()
+    return assert(activeRouter, "app has no routes")
+end
+local routes = {
+    page=ui.page, route=ui.route,
+    current=function() return router():current() end,
+    go=function(name: string, params: makeRouter.Params?) router():go(name, params) end,
+    back=function() router():back() end,
+    mount=function(route: makeRouter.Route) router():mount(route) end,
+    export=function() return router():export() end,
+    restore=function(entries: {makeRouter.Entry}) router():restore(entries) end,
+}
 -- Keep transaction machinery private. Public scripts only return descriptions.
 local function build(description: any)
     local spec: Options = if description.kind or description.__component then {root=description} else ui.app(description)
-    local mounts = lifecycle(scoped, bridge.release, forget)
+    local mounts = lifecycle(scoped, scope.release, forget)
     local router: makeRouter.Router? = nil
     if spec.routes then
         router = makeRouter(graph.state, {
@@ -188,6 +204,7 @@ local function build(description: any)
             params=spec.params, data=spec.data,
         })
     end
+    activeRouter = router
     local function restore()
         for signal,old in pairs(assert(journal)) do signal:set(old[1]) end
     end
@@ -222,23 +239,35 @@ local function build(description: any)
             assert(not journal, "nested UI transaction")
             journal, created = {}, {}
             mounts.begin()
+            scope.begin()
         end,
-        advance=mounts.advance,
+        advance=function()
+            local lifecycleChanged=mounts.advance()
+            local effectChanged=effects()
+            checkErrors()
+            return lifecycleChanged or effectChanged
+        end,
         finish=function()
             mounts.finish()
+            scope.finish()
             journal = nil
         end,
         rollback=function()
             resolving = false
-            owner = nil
             if not journal then return "" end
             local errors = mounts.rollback(restore)
+            scope.rollback()
+            pcall(checkErrors)
             for key in pairs(created) do named[key]=nil end
             restore()
             journal = nil
             return errors
         end,
-        dispose=mounts.dispose,
+        dispose=function()
+            local errors=mounts.dispose()
+            scope.dispose()
+            return errors
+        end,
         dispatch=function(id: string, event: string, value: any)
             local handler, token = mounts.handler(id)
             scoped(token, function() graph.batch(dispatch, handler, event, value) end)
@@ -248,4 +277,7 @@ local function build(description: any)
         end,
     }
 end
-return table.freeze(ui), table.freeze(host), build
+return {
+    ui=table.freeze(ui), host=table.freeze(host),
+    state=table.freeze(state), router=table.freeze(routes), task=tasks, timer=timers, event=events,
+},build,async,await

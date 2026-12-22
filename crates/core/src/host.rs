@@ -33,6 +33,7 @@ enum Capability {
 pub struct Host {
     capabilities: HashMap<String, Capability>,
     pub(crate) restricted: bool,
+    pub(crate) libraries: HashMap<&'static str, &'static str>,
 }
 
 impl Host {
@@ -45,6 +46,27 @@ impl Host {
             return Err(Error::new(format!("empty or duplicate capability: {name}")));
         }
         self.capabilities.insert(name.into(), capability);
+        Ok(())
+    }
+
+    /// Make an embedded Luau module available through require("@sdk/name").
+    /// Only the root host inherits libraries. Restricted VMs use their own SDK
+    /// and receive only the individual capabilities on their allowlist.
+    pub fn register_library(&mut self, name: &'static str, source: &'static str) -> Result<()> {
+        if self.restricted
+            || name.is_empty()
+            || !name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+            || matches!(
+                name,
+                "ui" | "host" | "task" | "state" | "timer" | "event" | "router"
+            )
+            || self.libraries.contains_key(name)
+        {
+            return Err(Error::new(format!(
+                "invalid or duplicate SDK module: {name}"
+            )));
+        }
+        self.libraries.insert(name, source);
         Ok(())
     }
 

@@ -76,9 +76,9 @@ impl Session {
         let vm = &self.vm;
         let app = &vm.app;
         vm.reset();
-        app.get::<Function>("begin")?.call::<()>(())?;
         vm.commands.begin();
         let candidate = (|| -> mlua::Result<_> {
+            app.get::<Function>("begin")?.call::<()>(())?;
             run(vm)?;
             let advance = app.get::<Function>("advance")?;
             let resolve = app.get::<Function>("snapshot")?;

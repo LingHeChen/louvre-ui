@@ -5,6 +5,26 @@ use std::{cell::Cell, rc::Rc};
 
 const MODULES: &[(&str, &str)] = &[
     (
+        "./runtime/scope",
+        include_str!("../luau/runtime/scope.luau"),
+    ),
+    (
+        "./runtime/tasks",
+        include_str!("../luau/runtime/tasks.luau"),
+    ),
+    (
+        "./runtime/timer",
+        include_str!("../luau/runtime/timer.luau"),
+    ),
+    (
+        "./runtime/event",
+        include_str!("../luau/runtime/event.luau"),
+    ),
+    (
+        "./runtime/effects",
+        include_str!("../luau/runtime/effects.luau"),
+    ),
+    (
         "./runtime/reactivity",
         include_str!("../luau/runtime/reactivity.luau"),
     ),
@@ -42,7 +62,7 @@ impl Vm {
 
     pub fn new(host: &Host, bundle: &Bundle) -> mlua::Result<Self> {
         let lua = Lua::new_with(
-            StdLib::TABLE | StdLib::MATH | StdLib::STRING | StdLib::UTF8,
+            StdLib::TABLE | StdLib::MATH | StdLib::STRING | StdLib::UTF8 | StdLib::COROUTINE,
             mlua::LuaOptions::default(),
         )?;
         let restricted = host.restricted;
@@ -56,6 +76,8 @@ impl Vm {
             count.set(count.get() + 1);
             Ok(mlua::VmState::Continue)
         });
+        // Only the scheduler can suspend the VM. Keep raw threads out of application globals.
+        let threads = lua.globals().get::<Table>("coroutine")?;
         let env = lua.create_table()?;
         for key in [
             "assert",
@@ -116,16 +138,26 @@ impl Vm {
         let commands = Commands::default();
         let bridge = host.install(&lua, &commands)?;
         bundle.install_locations(&lua, &bridge)?;
-        let (ui, host_module, build): (Table, Table, Function) =
+        bridge.set("threads", threads)?;
+        let epoch = std::time::Instant::now();
+        bridge.set(
+            "monotonic",
+            lua.create_function(move |_, ()| Ok(epoch.elapsed().as_secs_f64() * 1000.0))?,
+        )?;
+        let (sdk, build, spawn, wait): (Table, Function, Function, Function) =
             load("ui", include_str!("../luau/ui.luau"))?.call(bridge)?;
         modules.clear()?;
-        modules.raw_set("ui", ui)?;
-        modules.raw_set("host", host_module)?;
+        for item in sdk.pairs::<String, Table>() {
+            let (name, module) = item?;
+            modules.raw_set(name, module)?;
+        }
         modules.set_readonly(true);
         let entry = lua.globals();
+        entry.raw_set("async", spawn)?;
+        entry.raw_set("await", wait)?;
         entry.set_readonly(true);
         entry.set_safeenv(false);
-        let spec = bundle.evaluate(&lua, entry, modules)?;
+        let spec = bundle.evaluate(&lua, entry, modules, host)?;
         let app = build.call::<Table>(spec)?;
         Ok(Self {
             lua,
