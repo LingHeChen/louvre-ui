@@ -71,6 +71,7 @@ impl Vm {
             "pcall",
             "xpcall",
             "rawequal",
+            "rawget",
             "setmetatable",
             "getmetatable",
             "math",

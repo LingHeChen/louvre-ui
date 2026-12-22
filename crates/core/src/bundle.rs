@@ -8,6 +8,9 @@ use std::{
     sync::Arc,
 };
 
+/// Direct package aliases by importing package. The empty key is the app.
+pub type Imports = BTreeMap<String, BTreeMap<String, String>>;
+
 /// UTF-8 Luau sources indexed by canonical, relative slash paths. Clones share
 /// their contents. Build a fresh bundle when any file in the project changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,6 +19,7 @@ pub struct Bundle {
     #[cfg(feature = "native-package")]
     compiled: Option<Arc<BTreeMap<String, Vec<u8>>>>,
     entry: String,
+    imports: Arc<Imports>,
     debug: bool,
 }
 
@@ -50,8 +54,37 @@ impl Bundle {
             #[cfg(feature = "native-package")]
             compiled: None,
             entry,
+            imports: Arc::default(),
             debug: false,
         })
+    }
+
+    /// Bind a sealed dependency graph. Never probe a search path on disk.
+    pub fn with_imports(mut self, imports: Imports) -> Result<Self> {
+        if !imports.is_empty() {
+            if self.entry.starts_with("packages/") || !imports.contains_key("") {
+                return Err(Error::new("invalid app package scope"));
+            }
+            for deps in imports.values() {
+                for (name, path) in deps {
+                    if name.is_empty()
+                        || name.contains(['/', '\\'])
+                        || matches!(name.as_str(), "." | ".." | "ui" | "host")
+                        || !path.starts_with(&format!("packages/{name}/"))
+                        || !imports.contains_key(name)
+                        || !self.files.contains_key(path)
+                    {
+                        return Err(Error::new(format!("invalid package entry: {name}")));
+                    }
+                }
+            }
+        }
+        self.imports = Arc::new(imports);
+        Ok(self)
+    }
+
+    pub fn imports(&self) -> &Imports {
+        &self.imports
     }
 
     pub fn single(code: impl Into<String>) -> Result<Self> {
@@ -197,6 +230,7 @@ impl Bundle {
             globals,
             sdk,
             files: self.files.clone(),
+            imports: self.imports.clone(),
             #[cfg(feature = "native-package")]
             compiled: self.compiled.clone(),
             cache: lua.create_table()?,
@@ -251,7 +285,32 @@ fn resolve(origin: &str, name: &str) -> mlua::Result<String> {
     Ok(path)
 }
 
+fn scope(file: &str) -> &str {
+    file.strip_prefix("packages/")
+        .and_then(|p| p.split_once('/'))
+        .map_or("", |(name, _)| name)
+}
+
+fn imported(imports: &Imports, origin: &str, name: &str) -> mlua::Result<String> {
+    if !imports.is_empty() {
+        let local_scope = scope(origin);
+        let bare = name.strip_prefix("@pkg/").unwrap_or(name);
+        if let Some(path) = imports.get(local_scope).and_then(|deps| deps.get(bare)) {
+            return Ok(path.clone());
+        }
+        let path = resolve(origin, name)?;
+        if scope(&path) != local_scope {
+            return Err(mlua::Error::runtime(format!(
+                "{origin}: package boundary crossed by {name:?}"
+            )));
+        }
+        return Ok(path);
+    }
+    resolve(origin, name)
+}
+
 struct Loader {
+    imports: Arc<Imports>,
     globals: Table,
     sdk: Table,
     files: Arc<BTreeMap<String, String>>,
@@ -290,7 +349,7 @@ impl Loader {
                 lua.create_function(move |lua, name: String| {
                     match name.strip_prefix("@sdk/").unwrap_or(&name) {
                         sdk @ ("ui" | "host") => loader.sdk.raw_get::<Value>(sdk),
-                        _ => loader.load(lua, &resolve(&origin, &name)?),
+                        _ => loader.load(lua, &imported(&loader.imports, &origin, &name)?),
                     }
                 })?,
             )?;

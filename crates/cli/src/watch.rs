@@ -52,8 +52,14 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
         path.as_path()
     };
     let desktop = Desktop::new().with_image_root(base);
+    let pool = crate::native::Pool::persistent(
+        &path
+            .canonicalize()
+            .unwrap_or_else(|_| path.clone())
+            .to_string_lossy(),
+    )?;
     if !dev {
-        return Ok(desktop.run(Project::read(&path, false)?.start()?)?);
+        return Ok(desktop.run(Project::read(&path, false)?.start_with(&pool)?)?);
     }
     let desktop = desktop.with_inspector();
     let handle = desktop.handle();
@@ -63,12 +69,12 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
     let app = match initial
         .as_ref()
         .map_err(Clone::clone)
-        .and_then(|p| p.start().map_err(|e| e.to_string()))
+        .and_then(|p| p.start_with(&pool).map_err(|e| e.to_string()))
     {
         Ok(app) => app,
         Err(error) => {
             handle.update(move |_| Err(Error::new(error)))?;
-            Project::host()?
+            pool.bind(Project::host()?)?
                 .load(r#"return require("ui").Text{"等待修复后保存…", style={padding=24}}"#)?
         }
     };
@@ -88,9 +94,13 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
                 let current = read();
                 if current != sent && current == previous {
                     let next = current.clone();
+                    let pool = pool.clone();
                     if handle
                         .update(move |app| {
-                            let warning = next.map_err(Error::new)?.reload(app)?;
+                            let project = next.map_err(Error::new)?;
+                            let warning = pool.stage(&project.installed.native, || {
+                                project.plugins.apply(app, Some(project.app))
+                            })?;
                             eprintln!("Reloaded · {}", app.frame().title);
                             Ok(warning)
                         })

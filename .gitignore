@@ -1,4 +1,5 @@
 /target/
+.louvre/
 dist/
 .DS_Store
 *.log

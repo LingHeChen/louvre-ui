@@ -1,0 +1,74 @@
+//! The portable source catalog is identical on every OS. Prebuilt worker
+//! binaries live in the CLI for its target and share its distribution trust.
+use super::{
+    Result,
+    archive::{Archive, Metadata, Native},
+};
+use std::collections::BTreeMap;
+
+pub(crate) fn worker(name: &str) -> Result<&'static [u8]> {
+    match name {
+        "sqlite" => Ok(include_bytes!(concat!(env!("OUT_DIR"), "/sqlite.z"))),
+        "regex" => Ok(include_bytes!(concat!(env!("OUT_DIR"), "/regex.z"))),
+        _ => Err(format!("unknown built-in worker {name}").into()),
+    }
+}
+
+pub fn package(name: &str) -> Result<Archive> {
+    const LICENSE: &str = include_str!("../../../../LICENSE");
+    let (version, source, license, types, methods): (&str, &str, &str, Option<&str>, &[&str]) =
+        match name {
+            "json" => (
+                "0.1.2",
+                include_str!("../../../../packages/json/src/json.lua"),
+                include_str!("../../../../packages/json/LICENSE"),
+                Some(include_str!("../../../../packages/json/types.luau")),
+                &[],
+            ),
+            "classic" => (
+                "1.0.0",
+                include_str!("../../../../packages/classic/src/classic.lua"),
+                include_str!("../../../../packages/classic/LICENSE"),
+                Some(include_str!("../../../../packages/classic/types.luau")),
+                &[],
+            ),
+            "sqlite" => (
+                "1.0.0",
+                include_str!("../../../../extensions/sqlite/index.luau"),
+                LICENSE,
+                None,
+                &["open", "execute", "query", "close"],
+            ),
+            "regex" => (
+                "1.0.0",
+                include_str!("../../../../extensions/regex/index.luau"),
+                LICENSE,
+                None,
+                &["is_match", "find"],
+            ),
+            _ => {
+                return Err(
+                    format!("unknown package {name:?}, specify --path or --registry").into(),
+                );
+            }
+        };
+    let entry = "src/index.luau".to_owned();
+    Ok(Archive {
+        format: 1,
+        manifest: Metadata {
+            name: name.into(),
+            version: version.into(),
+            entry: entry.clone(),
+            dependencies: BTreeMap::new(),
+            native: (!methods.is_empty()).then(|| Native {
+                protocol: louvre_native::PROTOCOL,
+                methods: methods.iter().map(|s| s.to_string()).collect(),
+                binaries: BTreeMap::new(),
+            }),
+        },
+        license: license.into(),
+        types: types.map(Into::into),
+        files: BTreeMap::from([(entry, source.into())]),
+        executables: BTreeMap::new(),
+    })
+}

@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Consumer acceptance using only a release CLI, package sources and a registry."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+from smoke_cli import MAC, WIN, ROOT, SUFFIX, call, isolated, native_runner, require, window
+
+CSV = r'''
+local csv = require("csv")
+local host = require("@sdk/host")
+local sample = csv.encode({"order", "note"}, {{"ORD-301", "中文, flower"}, {"ORD-302", "hello\nworld"}})
+local parsed = csv.parse(sample)
+assert(#parsed == 2 and parsed[1].note == "中文, flower" and parsed[2].note == "hello\nworld")
+assert(not pcall(csv.parse, "a,b\n1,2,3\n"))
+assert(csv.parse("code\nLouvre\n")[1].code == "Louvre")
+assert(not pcall(host.call, "native.call", {package = "csv", method = "undeclared"}))
+'''
+
+
+def verify(cli, registry, desktop, source):
+    with tempfile.TemporaryDirectory(prefix="louvre-packages-") as tmp:
+        base = Path(tmp).resolve()
+        home = base / "用户项目 with spaces"
+        home.mkdir()
+        env = isolated(home)
+        env["LOUVRE_HOME"] = str(home / "profile")
+        for key in ("TMPDIR", "TEMP", "TMP"):
+            env[key] = str(base)
+        binary = home / cli.name
+        shutil.copy2(cli, binary)
+        project = home / "orders"
+        source = source.resolve()
+        shutil.copytree(source, project, ignore=shutil.ignore_patterns(".louvre", "dist"))
+        manifest, lock = project / "louvre.toml", project / "louvre.lock"
+        original = lock.read_bytes()
+        probe = base / "visible"
+        if MAC and desktop:
+            subprocess.run(["swiftc", ROOT / "scripts/visible.swift", "-o", probe], check=True)
+        if WIN:
+            import ctypes
+            ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002)
+
+        def run(*args, ok=True):
+            return call([binary, *args], project, env, ok)
+
+        def first_frame():
+            frame = json.loads(run("inspect", "--json"))
+            require(len(frame["nodes"]) == 28 and "select-3" in frame["focus"], "orders frame")
+            require(any(n["id"] == "total" for n in frame["nodes"]), "missing total")
+
+        print("Cold consumer", run("--version").strip(), "without Cargo/Rust on PATH", flush=True)
+        run("check", ok=False)
+        run("install", "--locked", "--offline")
+        require(original == lock.read_bytes(), "locked installation changed portable lock")
+        first_frame()
+        print("rxi/json.lua encode+decode, classic, regex, rusqlite 3 rows total=412 OK", flush=True)
+        run("remove", "classic")
+        run("check", ok=False)
+        run("add", "classic@^1")
+        run("update", "json")
+        first_frame()
+        before = (manifest.read_bytes(), lock.read_bytes())
+        run("add", "json@^99", ok=False)
+        require((manifest.read_bytes(), lock.read_bytes()) == before, "failed resolution changed project")
+
+        index = "registry/registry.toml"
+        shutil.copytree(registry, project / "registry")
+        run("add", "csv", "--registry", index, ok=False)
+        run("add", "csv", "--native", "--registry", index)
+        require("csv@1.0.0" in run("list"), "native extension missing")
+        main = project / "src/main.luau"
+        file = main.read_text(encoding="utf-8")
+        file = file.replace("local rows =", CSV + "\nlocal rows =")
+        require("local csv" in file, "test must invoke external extension")
+        main.write_text(file, encoding="utf-8")
+        first_frame()
+        digest = hashlib.sha256((project / "registry/csv-1.0.0.lvpk").read_bytes()).hexdigest()
+        cached = project / ".louvre/packages" / (digest + ".lvpk")
+        with cached.open("ab") as f:
+            f.write(b"tampered")
+        run("check", ok=False)
+        cached.unlink()
+        shutil.rmtree(home / "profile")
+        run("install", "--locked", ok=False)
+        run("install", "--locked", "--allow-native")
+        shutil.rmtree(project / "registry")
+        run("install", "--offline", "--locked")
+        first_frame()
+        print("External csv worker", digest, "quoted Unicode, error recovery, tamper and consent checks OK", flush=True)
+        if desktop:
+            with window([binary, "run", project], home, env, "Louvre Orders 412", probe):
+                pass
+            with window([binary, "dev", project], home, env, "Louvre Orders 412", probe) as wait:
+                wait("Louvre Orders 412", "Watching ")
+                main.write_text(file.replace("total == 412", "error('rejected-order-edit')"), encoding="utf-8")
+                wait("Louvre Orders 412", "rejected-order-edit")
+                main.write_text(file.replace("Louvre Orders 412", "Louvre Orders Reloaded"), encoding="utf-8")
+                wait("Louvre Orders Reloaded", "Reloaded · Louvre Orders Reloaded")
+            print("Real run, dev, rejected update, recovery with three native packages OK", flush=True)
+        run("run", "build")
+        app = project / "dist" / ("春日花店" + SUFFIX)
+        independent = base / ("Independent" + SUFFIX)
+        app.rename(independent)
+        shutil.rmtree(home)
+        env["LOUVRE_HOME"] = str(base / "fresh-user")
+        runner = native_runner(independent)
+        result = call([runner, "--louvre-check"], base, env)
+        require("28 nodes" in result, "relocated app failed")
+        notices = call([runner, "--louvre-licenses"], base, env)
+        for marker in ("csv 1.0.0", "classic 1.0.0", "json 0.1.2", "sqlite 1.0.0", "regex 1.0.0"):
+            require(marker in notices, "missing dependency license " + marker)
+        if desktop:
+            with window([runner], base, env, "Louvre Orders Reloaded", probe):
+                pass
+        print("Independent app after removing CLI, sources, registry, cache and old profile:", result.strip(), flush=True)
+
+
+if __name__ == "__main__":
+    flags = argparse.ArgumentParser()
+    flags.add_argument("binary", type=Path)
+    flags.add_argument("registry", type=Path)
+    flags.add_argument("--desktop", action="store_true")
+    flags.add_argument("--example", type=Path, default=ROOT / "examples/package-lab")
+    args = flags.parse_args()
+    verify(args.binary.resolve(strict=True), args.registry.resolve(strict=True), args.desktop, args.example)

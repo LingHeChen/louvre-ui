@@ -1,0 +1,8 @@
+# Source archives and portable lockfiles have identical bytes on all runners.
+*.luau text eol=lf
+*.lua text eol=lf
+*.rs text eol=lf
+*.toml text eol=lf
+louvre.lock text eol=lf
+LICENSE text eol=lf
+*.lvpk binary

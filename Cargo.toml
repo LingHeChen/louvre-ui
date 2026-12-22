@@ -1,6 +1,6 @@
 [workspace]
-members = ["crates/core", "crates/cli", "crates/plugins", "crates/gpui", "demos"]
-default-members = ["crates/core", "crates/cli", "crates/plugins", "demos"]
+members = ["crates/native-sdk", "extensions/sqlite", "extensions/regex", "extensions/csv", "crates/core", "crates/cli", "crates/plugins", "crates/gpui", "demos"]
+default-members = ["crates/native-sdk", "extensions/sqlite", "extensions/regex", "extensions/csv", "crates/core", "crates/cli", "crates/plugins", "demos"]
 resolver = "3"
 exclude = ["compat/xattr"]
 
@@ -8,7 +8,7 @@ exclude = ["compat/xattr"]
 xattr = { path = "compat/xattr" }
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 publish = false
 repository = "https://github.com/LingHeChen/louvre-ui"

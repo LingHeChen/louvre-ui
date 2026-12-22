@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 
 
-def third_party():
+def third_party(crates=("louvre-cli", "louvre-regex", "louvre-sqlite", "louvre-csv")):
     """Group identical license texts from the target's actual Cargo graph."""
     def command(*args):
         return subprocess.check_output(args, text=True, encoding="utf-8", cwd=ROOT)
@@ -26,8 +26,10 @@ def third_party():
     packages = json.loads(command(
         "cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", host,
         "--features", "louvre-cli/desktop"))["packages"]
-    tree = command("cargo", "tree", "--locked", "--target", host, "--features", "desktop",
-                   "-p", "louvre-cli", "--prefix", "none", "--edges", "normal,build", "--format", "{p}")
+    selected_crates = [part for name in crates for part in ("-p", name)]
+    features = ["--features", "louvre-cli/desktop"] if "louvre-cli" in crates else []
+    tree = command("cargo", "tree", "--locked", "--target", host, *features,
+                   *selected_crates, "--prefix", "none", "--edges", "normal,build", "--format", "{p}")
     selected = {tuple(line.split()[:2]) for line in tree.splitlines()}
     notices = {}
     entries = []
@@ -103,7 +105,10 @@ def main():
                     dest = root / relative
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(ROOT / relative, dest)
-        (root / "THIRD_PARTY.txt").write_text(third_party(), encoding="utf-8")
+        notices = [third_party()]
+        for package in ("json", "classic"):
+            notices.extend([package, (ROOT / "packages" / package / "LICENSE").read_text(encoding="utf-8")])
+        (root / "THIRD_PARTY.txt").write_text("\n".join(notices), encoding="utf-8")
         adapt_links(root, version[1])
         if system == "windows":
             archive = DIST / f"{name}.zip"
@@ -123,7 +128,9 @@ def main():
         bin_path = installed / binary.name
         if bin_path.read_bytes() != binary.read_bytes():
             raise SystemExit("CLI changed in transit")
-        for path in ("examples/hello.luau", "examples/workbench"):
+        subprocess.run([bin_path, "install", "examples/package-lab", "--locked", "--offline"],
+                       cwd=installed, check=True, timeout=60)
+        for path in ("examples/hello.luau", "examples/workbench", "examples/package-lab"):
             subprocess.run([bin_path, "check", path], cwd=installed, check=True, timeout=60)
         report = subprocess.check_output([bin_path, "run", "tree", "--project", "examples/workbench",
                                           "--", "--json"], cwd=installed, timeout=60)

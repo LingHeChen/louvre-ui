@@ -1,0 +1,11 @@
+[package]
+name = "louvre-native"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license-file.workspace = true
+description = "Bounded stdio protocol for Louvre UI native extension authors"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

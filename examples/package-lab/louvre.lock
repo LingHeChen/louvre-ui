@@ -1,0 +1,26 @@
+format = 1
+manifest_sha256 = "aa23052de99b572d9c48dcc4762366e04a605fa84022e47f46b8060192c152dc"
+
+[packages.classic]
+version = "1.0.0"
+source = "bundled"
+sha256 = "30b1e249897abde2919d70c36aaf8dff6228f587b0a388065179ea2bf5cad024"
+native = false
+
+[packages.json]
+version = "0.1.2"
+source = "bundled"
+sha256 = "626c8c2f9afc876c2fb32d5e473f5c8f0681b36948694451af20a41478452d32"
+native = false
+
+[packages.regex]
+version = "1.0.0"
+source = "bundled"
+sha256 = "7fe13cbb3b601bcc049dbb1e94cd9f44cccf1f5784ea5e58fe2fb591f04c0b3c"
+native = true
+
+[packages.sqlite]
+version = "1.0.0"
+source = "bundled"
+sha256 = "cd13fe9140809b519903f77f8cfe69cf3498959ea65dae02707a559175d71153"
+native = true

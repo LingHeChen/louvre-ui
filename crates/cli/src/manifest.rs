@@ -38,6 +38,14 @@ pub struct Manifest {
     pub extensions: BTreeMap<String, String>,
     #[serde(default)]
     pub scripts: BTreeMap<String, Script>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dependencies: BTreeMap<String, crate::deps::Dependency>,
+    #[serde(
+        default,
+        rename = "native-dependencies",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub native_dependencies: BTreeMap<String, crate::deps::Dependency>,
 }
 
 fn default_entry() -> String {

@@ -1,0 +1,134 @@
+//! A registry is an index and immutable sibling archives. No remote shell,
+//! git client, lifecycle commands, arbitrary extraction or lazy runtime fetch.
+use super::{
+    Pin, Result, Source,
+    archive::{self, MAX_ARCHIVE},
+    check_digest, ensure_name,
+};
+use semver::Version;
+use serde::Deserialize;
+use std::{collections::BTreeSet, path::Path, time::Duration};
+use url::Url;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Index {
+    format: u32,
+    package: Vec<Record>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Record {
+    name: String,
+    version: String,
+    sha256: String,
+    file: String,
+    #[serde(default)]
+    native: bool,
+}
+
+pub fn filename(file: &str) -> Result<()> {
+    if file.len() > 180
+        || !file.ends_with(".lvpk")
+        || file.starts_with('.')
+        || !file
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-'))
+    {
+        return Err(format!("expected a sibling .lvpk archive, got {file:?}").into());
+    }
+    Ok(())
+}
+
+fn read(
+    root: &Path,
+    index: &str,
+    file: Option<&str>,
+    limit: usize,
+    offline: bool,
+) -> Result<Vec<u8>> {
+    if let Some(file) = file {
+        filename(file)?
+    }
+    if !index.contains("://") {
+        let index = root.join(index);
+        let path = match file {
+            None => index,
+            Some(file) => index
+                .parent()
+                .ok_or("invalid registry location")?
+                .join(file),
+        };
+        return archive::read_file(&path, limit);
+    }
+    let url = Url::parse(index)?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("registry needs an HTTPS URL without credentials, query or fragment".into());
+    }
+    if offline {
+        return Err("offline mode, locked package absent from cache".into());
+    }
+    let url = if let Some(file) = file {
+        url.join(file)?
+    } else {
+        url
+    };
+    let config = ureq::Agent::config_builder()
+        .https_only(true)
+        .max_redirects(4)
+        .timeout_global(Some(Duration::from_secs(120)))
+        .build();
+    let agent: ureq::Agent = config.into();
+    Ok(agent
+        .get(url.as_str())
+        .call()?
+        .body_mut()
+        .with_config()
+        .limit(limit as u64)
+        .read_to_vec()?)
+}
+
+pub fn index(root: &Path, location: &str, offline: bool) -> Result<Vec<(String, Version, Pin)>> {
+    let data = read(root, location, None, 1024 * 1024, offline)?;
+    let index: Index = toml::from_str(std::str::from_utf8(&data)?)?;
+    if index.format != 1 || index.package.len() > 4096 {
+        return Err("invalid registry format or size".into());
+    }
+    let mut seen = BTreeSet::new();
+    let mut records = Vec::new();
+    for r in index.package {
+        ensure_name(&r.name)?;
+        let version = Version::parse(&r.version)?;
+        filename(&r.file)?;
+        check_digest(&r.sha256)?;
+        if !seen.insert((r.name.clone(), version.clone())) {
+            return Err(format!("duplicate {} {version} in index", r.name).into());
+        }
+        records.push((
+            r.name,
+            version,
+            Pin {
+                version: r.version,
+                sha256: r.sha256,
+                source: Source::Registry(location.into()),
+                native: r.native,
+                artifact: Some(r.file),
+            },
+        ));
+    }
+    records.sort_by(|a, b| b.1.cmp(&a.1));
+    Ok(records)
+}
+
+pub fn archive(root: &Path, location: &str, pin: &Pin, offline: bool) -> Result<Vec<u8>> {
+    let file = pin
+        .artifact
+        .as_deref()
+        .ok_or("missing registry filename in lockfile")?;
+    read(root, location, Some(file), MAX_ARCHIVE, offline)
+}

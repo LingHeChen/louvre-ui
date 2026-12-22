@@ -1,0 +1,13 @@
+name = "csv"
+version = "1.0.0"
+entry = "src/index.luau"
+
+[native]
+protocol = 1
+methods = ["parse", "encode"]
+
+[native.binaries]
+macos-arm64 = "bin/macos-arm64/louvre-csv"
+macos-x64 = "bin/macos-x64/louvre-csv"
+windows-x64 = "bin/windows-x64/louvre-csv.exe"
+linux-x64 = "bin/linux-x64/louvre-csv"

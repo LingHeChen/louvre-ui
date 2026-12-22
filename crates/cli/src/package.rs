@@ -227,9 +227,17 @@ pub fn launch() -> Result<bool> {
     let command = std::env::args_os().nth(1).unwrap_or_default();
     if command == "--louvre-licenses" {
         println!("{LICENSES}");
+        for (name, license) in payload.licenses {
+            println!("\n{name}\n{license}");
+        }
         return Ok(true);
     }
-    let (mut runtime, images) = payload.into_app()?;
+    let (mut runtime, images) = if command == "--louvre-check" || command == "--louvre-inspect" {
+        payload.into_app()?
+    } else {
+        let pool = crate::native::Pool::persistent(&payload.metadata.identifier)?;
+        payload.with_pool(&pool)?
+    };
     let count = images.len();
     let desktop = Desktop::new().with_images(images)?;
     if command == "--louvre-check" || command == "--louvre-inspect" {

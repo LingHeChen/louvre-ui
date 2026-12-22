@@ -35,7 +35,7 @@ mod tasks;
 mod vm;
 
 pub use animation::{Animation, Clock};
-pub use bundle::Bundle;
+pub use bundle::{Bundle, Imports};
 pub use error::{Error, Result};
 pub use frame::{Event, Frame, Node, Renderer, Shadow, Stats, Style};
 pub use host::Host;

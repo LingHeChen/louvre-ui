@@ -12,25 +12,78 @@ concurrency:
   group: cli-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  RUSTUP_TOOLCHAIN: 1.97.0
+  CARGO_INCREMENTAL: '0'
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+  MACOSX_DEPLOYMENT_TARGET: '13.0'
+  PYTHONUTF8: '1'
+
 jobs:
+  worker:
+    name: Build CSV / ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: &platforms
+        include:
+          - {os: macos-15, target: aarch64-apple-darwin, platform: macos-arm64}
+          - {os: macos-15-intel, target: x86_64-apple-darwin, platform: macos-x64}
+          - {os: windows-2025, target: x86_64-pc-windows-msvc, platform: windows-x64}
+          - {os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, platform: linux-x64}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compile only the third-party extension
+        shell: bash
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cargo build --locked --release --target ${{ matrix.target }} -p louvre-csv
+          mkdir workers
+          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; else ext=; fi
+          cp "target/${{ matrix.target }}/release/louvre-csv$ext" workers/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: worker-${{ matrix.platform }}
+          path: workers/
+          if-no-files-found: error
+          retention-days: 7
+
+  registry:
+    name: Assemble portable CSV registry
+    runs-on: ubuntu-24.04
+    needs: worker
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: worker-*
+          path: workers
+      - name: Create one archive for all four targets
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cargo build --locked -p louvre-cli
+          python3 -B scripts/assemble_registry.py target/debug/louvre-ui workers registry
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-registry
+          path: registry
+          if-no-files-found: error
+          retention-days: 7
+
   desktop:
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
+    needs: registry
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {os: macos-15, target: aarch64-apple-darwin}
-          - {os: macos-15-intel, target: x86_64-apple-darwin}
-          - {os: windows-2025, target: x86_64-pc-windows-msvc}
-          - {os: ubuntu-24.04, target: x86_64-unknown-linux-gnu}
-    env:
-      RUSTUP_TOOLCHAIN: 1.97.0
-      CARGO_INCREMENTAL: '0'
-      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
-      MACOSX_DEPLOYMENT_TARGET: '13.0'
-      PYTHONUTF8: '1'
+      matrix: *platforms
     defaults:
       run:
         shell: bash
@@ -74,7 +127,12 @@ jobs:
           restore-keys: native-v1-${{ matrix.target }}-${{ env.RUSTUP_TOOLCHAIN }}-
       - name: Build desktop CLI
         run: |
-          find crates compat -type f -exec touch {} +
+          find crates compat extensions packages -type f -exec touch {} +
+          cargo build --release --locked --target ${{ matrix.target }} -p louvre-sqlite -p louvre-regex
+          worker_path="$(cd target/${{ matrix.target }}/release && pwd)"
+          if [ "$RUNNER_OS" = Windows ]; then worker_path="$(cygpath -w "$worker_path")"; fi
+          export LOUVRE_NATIVE_DIR="$worker_path"
+          echo "LOUVRE_NATIVE_DIR=$worker_path" >> "$GITHUB_ENV"
           cargo build --release --locked --target ${{ matrix.target }} -p louvre-cli --features desktop
       - name: Save build cache
         if: steps.cache.outputs.cache-hit != 'true'
@@ -90,6 +148,10 @@ jobs:
         run: cargo test --locked
       - name: Exercise compiled modules and reload transactions
         run: cargo test --locked --release --target ${{ matrix.target }} -p louvre-cli --features desktop --bin louvre-ui
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: native-registry
+          path: registry
       - name: Test the CLI without Rust on PATH
         run: |
           cli="target/${{ matrix.target }}/release/louvre-ui"
@@ -97,6 +159,7 @@ jobs:
             Windows)
               cli="$cli.exe"
               python -B scripts/smoke_cli.py "$cli" --desktop
+              python -B scripts/smoke_packages.py "$cli" registry --desktop
               ;;
             Linux)
               unset WAYLAND_DISPLAY
@@ -104,10 +167,12 @@ jobs:
               mkdir -m 700 -p "$XDG_RUNTIME_DIR"
               export LIBGL_ALWAYS_SOFTWARE=1
               dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_cli.py "$cli" --desktop
+              dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_packages.py "$cli" registry --desktop
               ;;
             macOS)
               # Hosted Mac VMs do not guarantee hardware Metal or a logged-in GUI.
               python3 -B scripts/smoke_cli.py "$cli" --dmg
+              python3 -B scripts/smoke_packages.py "$cli" registry
               ;;
           esac
           if [ "$RUNNER_OS" = Windows ]; then

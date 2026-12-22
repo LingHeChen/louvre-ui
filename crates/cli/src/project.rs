@@ -100,6 +100,7 @@ pub(super) struct Project {
     pub app: Bundle,
     pub plugins: Plan,
     pub package: Package,
+    pub installed: crate::deps::Installed,
     single: bool,
 }
 
@@ -119,6 +120,7 @@ impl Project {
                 app: Bundle::new(entry, [(entry.to_owned(), code)])?.with_debug(debug),
                 plugins: Registry::new().resolve()?,
                 package: Package::default(),
+                installed: Default::default(),
                 single: true,
             });
         }
@@ -132,7 +134,11 @@ impl Project {
         addition: Option<&Plugin>,
     ) -> Result<Self> {
         let config = manifest::load(root)?;
-        let app = Bundle::new(config.entry, sources(root)?)?.with_debug(debug);
+        let mut sources = sources(root)?;
+        let (installed, imports) = crate::deps::load(root, &config, &mut sources)?;
+        let app = Bundle::new(config.entry, sources)?
+            .with_imports(imports)?
+            .with_debug(debug);
         let mut registry = Registry::new();
         for (name, slot) in &config.extensions {
             registry.point(name, slot)?;
@@ -140,6 +146,9 @@ impl Project {
         for (id, access) in catalog {
             if !access.enabled {
                 continue;
+            }
+            if access.grants.iter().any(|s| s.starts_with("native.")) {
+                return Err("native package calls are reserved for the root application".into());
             }
             let plugin = if let Some(plugin) = addition.filter(|p| p.manifest().id == *id) {
                 plugin.clone()
@@ -157,6 +166,7 @@ impl Project {
             app,
             plugins: registry.resolve()?,
             package: config.package,
+            installed,
             single: false,
         })
     }
@@ -172,10 +182,18 @@ impl Project {
     }
 
     pub fn start(&self) -> Result<Runtime> {
-        Ok(Self::host()?.load_project(self.app.clone(), self.plugins.modules().to_vec())?)
+        self.start_with(&crate::native::Pool::default())
     }
 
-    #[cfg(any(test, feature = "desktop"))]
+    pub fn start_with(&self, pool: &crate::native::Pool) -> Result<Runtime> {
+        pool.stage(&self.installed.native, || {
+            Ok(pool
+                .bind(Self::host()?)?
+                .load_project(self.app.clone(), self.plugins.modules().to_vec())?)
+        })
+    }
+
+    #[cfg(test)]
     pub fn reload(self, runtime: &mut Runtime) -> louvre_ui::Result<Option<louvre_ui::Error>> {
         self.plugins.apply(runtime, Some(self.app))
     }
@@ -189,9 +207,14 @@ impl Project {
             root.join(manifest::TOML),
             root.join(manifest::LEGACY),
             root.join("plugins.json"),
+            root.join("louvre.lock"),
         ]);
+        paths.extend(self.installed.watched.iter().cloned());
         let mut add = |folder: &Path, bundle: &Bundle| {
             for file in bundle.files().keys() {
+                if file.starts_with("packages/") {
+                    continue;
+                }
                 let file = folder.join(file);
                 for path in file.ancestors().take_while(|p| *p != root) {
                     if !paths.insert(path.to_owned()) {
@@ -298,7 +321,7 @@ pub(super) fn scaffold(root: &Path) -> Result<()> {
         &root.join(manifest::TOML),
         include_str!("../templates/louvre.toml"),
     )?;
-    create(&root.join(".gitignore"), "/dist/\n")?;
+    create(&root.join(".gitignore"), "/dist/\n/.louvre/\n")?;
     create(
         &root.join("src/main.luau"),
         include_str!("../templates/main.luau"),

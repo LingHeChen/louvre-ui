@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 mod catalog;
+mod deps;
 mod inspect;
 mod manifest;
+mod native;
 #[cfg(feature = "desktop")]
 mod package;
 mod project;
@@ -44,6 +46,16 @@ Project commands
   louvre-ui scripts [DIRECTORY]                      List the [scripts] table
   louvre-ui run NAME [--project DIR] [-- ARGS...]    Run a named script (paths win)
   louvre-ui script NAME [--project DIR] [-- ARGS...] Force script lookup
+
+Project dependencies
+  louvre-ui add NAME[@RANGE] [--native] [--path DIR|--registry INDEX]
+  louvre-ui install [--locked] [--offline] [--allow-native]
+  louvre-ui update [NAME] [--allow-native]          Refresh compatible dependency pins
+  louvre-ui remove NAME                             Remove a direct dependency
+  louvre-ui list                                    List locked packages and checksums
+  louvre-ui pack DIR [-o FILE.lvpk]                 Build a distributable library archive
+  Use --project DIR to select another project. Bundled libraries: json, classic,
+  sqlite and regex. Native workers are trusted local programs.
 
 Local plugins
   louvre-ui plugin list [--project DIR]
@@ -100,6 +112,13 @@ fn run() -> Result<ExitCode> {
         return Err(
             "install the prebuilt desktop CLI, or build louvre-cli with --features desktop".into(),
         );
+    }
+    if matches!(
+        command,
+        "add" | "install" | "update" | "remove" | "list" | "pack"
+    ) {
+        deps::run(command, args)?;
+        return Ok(ExitCode::SUCCESS);
     }
     if command == "plugin" {
         catalog::run(args)?;

@@ -38,6 +38,9 @@ pub struct Payload {
     pub metadata: Metadata,
     entry: String,
     app: EncodedFiles,
+    imports: louvre_ui::Imports,
+    native: crate::native::Images,
+    pub licenses: BTreeMap<String, String>,
     plugins: BTreeMap<String, EncodedFiles>,
     modules: Vec<Contribution>,
     images: EncodedFiles,
@@ -130,6 +133,9 @@ impl Payload {
             metadata,
             entry: project.app.entry().to_owned(),
             app: compile(&project.app)?,
+            imports: project.app.imports().clone(),
+            native: project.installed.native.clone(),
+            licenses: project.installed.licenses.clone(),
             plugins,
             modules,
             images: images(base, assets)?,
@@ -138,11 +144,26 @@ impl Payload {
 
     /// Never invoked on a user-supplied package path. Source files and local
     /// plugins always take the text-only loader, including in development.
-    pub fn into_app(mut self) -> Result<(Runtime, Files)> {
+    pub fn into_app(self) -> Result<(Runtime, Files)> {
+        self.with_pool(&crate::native::Pool::default())
+    }
+
+    pub fn with_pool(mut self, pool: &crate::native::Pool) -> Result<(Runtime, Files)> {
         if self.cli != VERSION || self.modules.len() > Module::MAX_MODULES {
             return Err("incompatible Louvre UI runtime or module count".into());
         }
-        let root = Bundle::from_trusted_bytecode(self.entry, decode(self.app)?)?;
+        let root = Bundle::from_trusted_bytecode(self.entry, decode(self.app)?)?
+            .with_imports(self.imports)?;
+        for name in self.native.keys() {
+            crate::deps::ensure_name(name)?;
+            if !root
+                .imports()
+                .get("")
+                .is_some_and(|map| map.contains_key(name))
+            {
+                return Err("unexpected native capability in package".into());
+            }
+        }
         let mut shared = BTreeMap::new();
         let mut modules = Vec::new();
         for item in self.modules {
@@ -163,10 +184,9 @@ impl Payload {
                 .fold(Module::new(item.id, item.slot, bundle), Module::grant);
             modules.push(module);
         }
-        Ok((
-            Project::host()?.load_project(root, modules)?,
-            decode(self.images)?,
-        ))
+        let host = pool.bind(Project::host()?)?;
+        let runtime = pool.stage(&self.native, || host.load_project(root, modules))?;
+        Ok((runtime, decode(self.images)?))
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
