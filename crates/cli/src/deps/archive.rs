@@ -266,7 +266,9 @@ impl Archive {
             return Ok(None);
         };
         let name = &self.manifest.name;
-        let program = if stock {
+        let program = if stock && super::bundled::is_service(name) {
+            crate::native::Program::Service(name.clone())
+        } else if stock {
             if super::bundled::worker(name)?.is_empty() {
                 return Err(format!(
                     "this CLI was compiled without {name}, use the prebuilt desktop CLI"

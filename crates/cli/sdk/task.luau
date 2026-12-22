@@ -8,7 +8,7 @@ type API = {
     sleep: (number) -> Task<nil>, nextTick: () -> Task<nil>,
     defer: (() -> ...any) -> Task<any>, scope: () -> Scope,
     status: (Task<any>)-> ("pending"|"fulfilled"|"rejected"|"cancelled"),
-    cancel: (Task<any>) -> boolean,
+    cancel: (Task<any>) -> boolean, cancelled: ()->boolean, onCancel: (()->())->(),
     run: (string,any?) -> Task<any>,
     fromCallback: <T>((string, (T?,string?)->()) -> ()) -> Task<T>,
     all: <T>({Task<T>}) -> Task<{T}>, race: <T>({Task<T>}) -> Task<T>,

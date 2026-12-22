@@ -52,7 +52,7 @@ local host = {
     call = bridge.call,
     action = function(name: string, argument: any?)
         current()
-        bridge.action(name, argument)
+        scope.start(function() bridge.action(name, argument) end)
     end,
     task = function(key: string, name: string, argument: any, done: (any, string?) -> ())
         bridge.task(current(), key, name, argument, done)
@@ -61,13 +61,13 @@ local host = {
         bridge.after(current(), key, ms, done)
     end,
     listen = function(key: string, topic: string, done: (any) -> ())
-        bridge.listen(current(), key, topic, done)
+        scope.start(function() bridge.listen(current(), key, topic, done) end)
     end,
     acquire = function(key: string, name: string, argument: any?)
-        bridge.acquire(current(), key, name, argument)
+        scope.start(function() bridge.acquire(current(), key, name, argument) end)
     end,
     cancel = function(key: string)
-        bridge.cancel(current(), key)
+        scope.start(function() bridge.cancel(current(), key) end)
     end,
 }
 

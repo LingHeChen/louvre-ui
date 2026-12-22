@@ -12,7 +12,7 @@ local function make(release: (number) -> ())
     local changes: {Action}? = nil
     local scope = {} :: any
     function scope.id(): number
-        if boot then return 1 end
+        if boot or current == 0 then return 1 end
         return assert(current, "effects require an event, a task callback or a lifecycle hook")
     end
     function scope.scoped(id: number, fn: Fn)

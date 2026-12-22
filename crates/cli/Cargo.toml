@@ -38,5 +38,12 @@ percent-encoding = "2"
 cap-std = "4"
 sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "multipart", "json", "socks"] }
+tokio = { version="1", features=["rt-multi-thread", "time", "net", "io-util", "sync", "macros"] }
+tokio-tungstenite = { version="0.29", features=["rustls-tls-webpki-roots"] }
+futures-util = {version="0.3", features=["sink"]}
+
+bytes = "1"
+
 [build-dependencies]
 flate2 = "1"

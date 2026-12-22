@@ -45,6 +45,7 @@ pub(crate) fn approved(file: &Path) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Program {
     Bundled(String),
+    Service(String),
     External(String),
 }
 
@@ -72,6 +73,9 @@ impl Image {
                     .take(MAX_BINARY as u64 + 1)
                     .read_to_end(&mut bytes)?;
                 bytes
+            }
+            Program::Service(_) => {
+                return Err("this service uses its installed Luau interface".into());
             }
             Program::External(b64) => B64.decode(b64)?,
         };
@@ -268,6 +272,24 @@ pub struct Pool {
     data: Option<PathBuf>,
 }
 impl Pool {
+    #[cfg(test)]
+    pub(crate) fn for_test(dir: &Path) -> Self {
+        Self {
+            data: Some(dir.into()),
+            ..Self::default()
+        }
+    }
+    pub(crate) fn has_service(&self, name: &str) -> bool {
+        self.clients
+            .read()
+            .expect("client registry")
+            .get(name)
+            .is_some_and(|client| {
+                matches!(&client.image.program,Program::Service(service) if service==name)
+                    && client.image.allowed()
+            })
+    }
+
     pub(crate) fn data_dir(&self) -> Option<&Path> {
         self.data.as_deref()
     }

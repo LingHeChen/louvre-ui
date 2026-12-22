@@ -29,7 +29,7 @@ return function(scope: any, host: any, co: any)
     local function create(): (any, Record)
         local handle = table.freeze({})
         local job: Record = {owner=scope.id(),status="pending",listeners={},children={}}
-        if running and running.owner == job.owner then
+        if running and running.status=="pending" and running.owner == job.owner then
             job.parent = running
             running.children[job] = true
         end
@@ -90,7 +90,17 @@ return function(scope: any, host: any, co: any)
         end
         return true
     end
+    function tasks.onCancel(cleanup: Fn)
+        local job=assert(running,"onCancel must run inside async")
+        assert(job.status=="pending" and type(cleanup)=="function","invalid cancellation handler")
+        local before=job.stop
+        job.stop=function()
+            if before then before() end
+            cleanup()
+        end
+    end
     function tasks.cancel(handle: any): boolean return cancel(record(handle),"cancelled") end
+    function tasks.cancelled(): boolean return running~=nil and running.status=="cancelled" end
     function tasks.status(handle: any): string return record(handle).status end
     local function await(handle: any): ...any
         local job = record(handle)
@@ -113,6 +123,7 @@ return function(scope: any, host: any, co: any)
         running=job
         local outcome: any = table.pack(co.resume(job.thread))
         running=previous
+        if job.status~="pending" then return end
         if not outcome[1] then
             finish(job,false,table.pack(outcome[2]))
         elseif co.status(job.thread)=="dead" then
@@ -216,7 +227,10 @@ return function(scope: any, host: any, co: any)
                 assert(not closed and id==scope.id(),"task scope closed or owner changed")
                 local child=async(fn)
                 children[child]=true
-                subscribe(record(child),function() children[child]=nil end)
+                local entry=record(child)
+                local observed=entry.observed
+                subscribe(entry,function() children[child]=nil end)
+                entry.observed=observed
                 return child
             end,
             cancel=function()

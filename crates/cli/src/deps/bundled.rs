@@ -14,10 +14,36 @@ pub(crate) fn worker(name: &str) -> Result<&'static [u8]> {
     }
 }
 
+pub(crate) fn is_service(name: &str) -> bool {
+    matches!(name, "http" | "ws" | "tcp" | "udp" | "sse")
+}
+
 pub fn package(name: &str) -> Result<Archive> {
     const LICENSE: &str = include_str!("../../../../LICENSE");
     let (version, source, license, types, methods): (&str, &str, &str, Option<&str>, &[&str]) =
         match name {
+            "http" => (
+                "1.0.0",
+                include_str!("../../../../extensions/http/index.luau"),
+                LICENSE,
+                Some(include_str!("../../../../extensions/http/types.luau")),
+                &["request"],
+            ),
+            "ws" | "tcp" | "udp" | "sse" => (
+                "1.0.0",
+                match name {
+                    "ws" => r#"return require("./stream")("ws")"#,
+                    "udp" => r#"return require("./stream")("udp")"#,
+                    "sse" => r#"return require("./stream")("sse")"#,
+                    _ => r#"return require("./stream")("tcp")"#,
+                },
+                LICENSE,
+                Some(match name {
+                    "sse" => include_str!("../../../../extensions/streams/sse.luau"),
+                    _ => include_str!("../../../../extensions/streams/types.luau"),
+                }),
+                &["connect", "receive", "send", "close"],
+            ),
             "json" => (
                 "0.1.2",
                 include_str!("../../../../packages/json/src/json.lua"),
@@ -53,6 +79,13 @@ pub fn package(name: &str) -> Result<Archive> {
             }
         };
     let entry = "src/index.luau".to_owned();
+    let mut files = BTreeMap::from([(entry.clone(), source.into())]);
+    if matches!(name, "ws" | "tcp" | "udp" | "sse") {
+        files.insert(
+            "src/stream.luau".to_owned(),
+            include_str!("../../../../extensions/streams/stream.luau").to_owned(),
+        );
+    }
     Ok(Archive {
         format: 1,
         manifest: Metadata {
@@ -68,7 +101,7 @@ pub fn package(name: &str) -> Result<Archive> {
         },
         license: license.into(),
         types: types.map(Into::into),
-        files: BTreeMap::from([(entry, source.into())]),
+        files,
         executables: BTreeMap::new(),
     })
 }

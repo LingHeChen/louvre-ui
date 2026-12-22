@@ -9,7 +9,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicUsize, Ordering},
         mpsc,
     },
 };
@@ -17,17 +17,29 @@ use std::{
 const PARALLELISM: usize = 4;
 pub(crate) const CAPACITY: usize = 64;
 
-#[derive(Clone, Default)]
-pub struct Cancellation(Arc<AtomicBool>);
+#[derive(Clone)]
+pub struct Cancellation(async_channel::Sender<()>, async_channel::Receiver<()>);
+
+impl Default for Cancellation {
+    fn default() -> Self {
+        let (send, recv) = async_channel::bounded(1);
+        Self(send, recv)
+    }
+}
 
 impl Cancellation {
     /// Check between chunks of expensive or blocking work. Cancellation
     /// immediately discards callbacks even if the worker is still stopping.
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.0.is_closed()
     }
+    /// Resolves on cancellation, including teardown and key replacement.
+    pub async fn cancelled(&self) {
+        let _ = self.1.recv().await;
+    }
+
     fn cancel(&self) {
-        self.0.store(true, Ordering::Release);
+        self.0.close();
     }
 }
 
@@ -45,7 +57,37 @@ impl Updates {
     }
 }
 
-pub(crate) type Work = Box<dyn FnOnce(Cancellation) -> Result<serde_json::Value> + Send>;
+type Blocking = Box<dyn FnOnce(Cancellation) -> Result<serde_json::Value> + Send>;
+pub(crate) enum Work {
+    Blocking(Blocking),
+    Deferred(Box<dyn FnOnce(Cancellation, Completion)>),
+}
+
+/// One response from a host-provided executor. Dropping an unanswered request
+/// fails its task rather than leaving a suspended coroutine in the VM.
+pub struct Completion {
+    id: u64,
+    send: Option<mpsc::Sender<Response>>,
+    wake: async_channel::Sender<()>,
+}
+impl Completion {
+    pub fn finish(mut self, value: Result<serde_json::Value>) {
+        self.deliver(value);
+    }
+    fn deliver(&mut self, value: Result<serde_json::Value>) {
+        if let Some(send) = self.send.take() {
+            let _ = send.send((self.id, false, value));
+            let _ = self.wake.try_send(());
+        }
+    }
+}
+impl Drop for Completion {
+    fn drop(&mut self) {
+        if self.send.is_some() {
+            self.deliver(Err(Error::new("host dropped a pending request")));
+        }
+    }
+}
 pub(crate) type Owner = u64;
 
 #[derive(Clone, Hash, PartialEq, Eq, PartialOrd, Ord)]
@@ -65,7 +107,7 @@ struct Pending {
     callback: Function,
 }
 
-type Response = (u64, Result<serde_json::Value>);
+type Response = (u64, bool, Result<serde_json::Value>);
 
 /// The concurrency budget belongs to the whole window, including retired
 /// generations whose cooperative jobs haven't stopped yet.
@@ -90,7 +132,8 @@ pub(crate) struct Scheduler {
     workers: Workers,
     outstanding: usize,
     jobs: HashMap<u64, Pending>,
-    queue: VecDeque<(u64, Work)>,
+    queue: VecDeque<(u64, Blocking)>,
+    deferred: usize,
     send: mpsc::Sender<Response>,
     receive: mpsc::Receiver<Response>,
 }
@@ -103,6 +146,7 @@ impl Scheduler {
             serial: 0,
             workers,
             outstanding: 0,
+            deferred: 0,
             jobs: HashMap::new(),
             queue: VecDeque::new(),
             send,
@@ -184,6 +228,7 @@ impl Scheduler {
                 Command::Effect(_) => {}
             }
         }
+        let mut deferred = Vec::new();
         for (command, keep) in commands.into_iter().zip(live) {
             if !keep {
                 continue;
@@ -204,7 +249,10 @@ impl Scheduler {
                             callback,
                         },
                     );
-                    self.queue.push_back((self.serial, job));
+                    match job {
+                        Work::Blocking(work) => self.queue.push_back((self.serial, work)),
+                        Work::Deferred(start) => deferred.push((self.serial, start)),
+                    }
                 }
                 Command::Cancel(key) => self.cancel(|old| *old == key),
                 Command::Release(owner) => self.cancel(|key| key.0 == owner),
@@ -212,6 +260,30 @@ impl Scheduler {
             }
         }
         self.resources.arm();
+        // Start I/O after every lease has been acquired. A waiting socket or
+        // system dialog never occupies a CPU worker. Also bound undrained replies.
+        for (id, start) in deferred {
+            let Some(pending) = self.jobs.get(&id) else {
+                continue;
+            };
+            let token = pending.cancel.clone();
+            if self.deferred >= CAPACITY {
+                // Preserve the bound even if a host rewrites the same key many
+                // times before polling completions.
+                self.queue.push_back((
+                    id,
+                    Box::new(|_| Err(Error::new("too many undrained I/O requests"))),
+                ));
+                continue;
+            }
+            self.deferred += 1;
+            let done = Completion {
+                id,
+                send: Some(self.send.clone()),
+                wake: self.workers.wake.clone(),
+            };
+            let _ = catch_unwind(AssertUnwindSafe(|| start(token, done)));
+        }
         self.queue.retain(|(id, _)| self.jobs.contains_key(id));
         self.launch();
     }
@@ -237,13 +309,15 @@ impl Scheduler {
                     let result = catch_unwind(AssertUnwindSafe(|| work(token)))
                         .unwrap_or_else(|_| Err(Error::new("host task panicked")));
                     workers.running.fetch_sub(1, Ordering::AcqRel);
-                    let _ = send.send((id, result));
+                    let _ = send.send((id, true, result));
                     // Even when this VM is gone, another VM may have queued work.
                     let _ = workers.wake.try_send(());
                 });
             if let Err(error) = spawn {
                 self.workers.running.fetch_sub(1, Ordering::AcqRel);
-                let _ = self.send.send((id, Err(Error::new(error.to_string()))));
+                let _ = self
+                    .send
+                    .send((id, true, Err(Error::new(error.to_string()))));
                 let _ = self.workers.wake.try_send(());
             }
         }
@@ -251,8 +325,12 @@ impl Scheduler {
 
     pub(crate) fn take_ready(&mut self) -> Option<(Owner, Function, Result<serde_json::Value>)> {
         self.launch();
-        while let Ok((id, result)) = self.receive.try_recv() {
-            self.outstanding -= 1;
+        while let Ok((id, blocking, result)) = self.receive.try_recv() {
+            if blocking {
+                self.outstanding -= 1;
+            } else {
+                self.deferred -= 1;
+            }
             self.launch();
             if let Some(job) = self.jobs.remove(&id) {
                 return Some((job.key.0, job.callback, result));

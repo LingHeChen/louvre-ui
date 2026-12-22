@@ -1,0 +1,24 @@
+entry = "src/main.luau"
+
+[package]
+name = "Louvre Network"
+version = "0.1.0"
+identifier = "org.louvre-ui.network"
+
+[scripts]
+start = "louvre-ui run ."
+dev = "louvre-ui dev ."
+check = "louvre-ui check . --types"
+build = "louvre-ui build ."
+
+[env]
+public = ["API_URL"]
+
+[env.defaults]
+API_URL = "https://api.github.com/repos/LingHeChen/louvre-ui"
+
+[permissions]
+network = ["https://api.github.com"]
+
+[native-dependencies]
+http = "1"

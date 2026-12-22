@@ -234,3 +234,51 @@ fn unhandled_rejection_is_a_transaction_error_and_await_requires_async() -> Resu
     assert_eq!(app.frame().find("s").unwrap().text, "start");
     Ok(())
 }
+
+#[test]
+fn deferred_requests_do_not_block_workers_and_cancel_on_teardown() -> Result<()> {
+    use std::{cell::RefCell, rc::Rc};
+    let replies = Rc::new(RefCell::new(Vec::new()));
+    let stash = replies.clone();
+    let mut host = Host::new();
+    host.register_deferred("io", move |_: (), token, done| {
+        stash.borrow_mut().push((token, done))
+    })?;
+    host.register_task("compute", |_: (), _| Ok("ready"))?;
+    host.register_deferred("drop", |_: (), _, _| {})?;
+    let mut app = host.load(
+        r#"
+        local t,ui=require("task"),require("ui")
+        local requests={}
+        for i=1,8 do requests[i]=t.run("io") end
+        local text=ui.state("busy")
+        async(function()
+            local ok,err=pcall(function() await(t.run("drop")) end)
+            assert(not ok and string.find(tostring(err),"dropped"))
+            text:set(await(t.run("compute")))
+        end)
+        return ui.Column{
+            ui.Text{id="text",text=text},
+            ui.Button{id="cancel",onClick=function() t.cancel(requests[1]) end},
+        }
+    "#,
+    )?;
+    assert_eq!(replies.borrow().len(), 8);
+    let end = Instant::now() + Duration::from_secs(4);
+    while app.frame().find("text").unwrap().text != "ready" {
+        app.poll()?;
+        assert!(Instant::now() < end);
+        thread::yield_now()
+    }
+    app.dispatch("cancel", Event::Press)?;
+    assert!(replies.borrow()[0].0.is_cancelled());
+    assert!(!replies.borrow()[1].0.is_cancelled());
+    drop(app);
+    assert!(
+        replies
+            .borrow()
+            .iter()
+            .all(|(token, _)| token.is_cancelled())
+    );
+    Ok(())
+}

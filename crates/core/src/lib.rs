@@ -44,4 +44,4 @@ pub use resources::ResourceCounts;
 pub use rows::{Column, Grid, Row, Rows};
 pub use runtime::Runtime;
 pub use semantics::{Action, Role, Semantics};
-pub use tasks::{Cancellation, Updates};
+pub use tasks::{Cancellation, Completion, Updates};

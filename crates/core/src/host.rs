@@ -1,5 +1,5 @@
 use crate::{
-    Bundle, Cancellation, Error, Result, Rows, Runtime,
+    Bundle, Cancellation, Completion, Error, Result, Rows, Runtime,
     channels::Channels,
     resources::{Acquire, Request},
     tasks::{Command, Key, Owner, Work},
@@ -147,6 +147,27 @@ impl Host {
         )
     }
 
+    /// Schedule nonblocking I/O on an external executor. `start` runs at
+    /// commit on the UI thread and must return immediately. The executor may
+    /// complete on any thread. Only a live owner receives the result.
+    pub fn register_deferred<T: DeserializeOwned + 'static>(
+        &mut self,
+        name: &str,
+        start: impl Fn(T, Cancellation, Completion) + 'static,
+    ) -> Result<()> {
+        let start = Rc::new(start);
+        self.insert(
+            name,
+            Capability::Task(Rc::new(move |lua, arg| {
+                let arg = lua.from_value::<T>(arg)?;
+                let start = start.clone();
+                Ok(Work::Deferred(Box::new(move |token, done| {
+                    start(arg, token, done)
+                })))
+            })),
+        )
+    }
+
     /// Capture a typed request on the UI thread, run the work off-thread, and
     /// deliver the response via a new UI transaction on the UI thread.
     pub fn register_task<T, R>(
@@ -164,9 +185,9 @@ impl Host {
             Capability::Task(Rc::new(move |lua, arg| {
                 let arg = lua.from_value::<T>(arg)?;
                 let run = run.clone();
-                Ok(Box::new(move |token| {
+                Ok(Work::Blocking(Box::new(move |token| {
                     Ok(serde_json::to_value(run(arg, token)?)?)
-                }))
+                })))
             })),
         )
     }

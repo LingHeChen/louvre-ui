@@ -27,7 +27,7 @@ function fs.watch(path:string, callback:(string,any)->(), interval:number?)
     assert(ms>=25,"watch interval must be at least 25ms")
     return async(function()
         local old=await(fs.stat(path))
-        while true do
+        while not task.cancelled() do
             await(task.sleep(ms))
             local nextValue=await(fs.stat(path))
             if old.stamp~=nextValue.stamp then

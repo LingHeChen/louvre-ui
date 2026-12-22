@@ -9,7 +9,7 @@ use std::{
 fn app(script: &str, opts: &Settings) -> Result<Runtime> {
     Ok(configure(Project::host()?, opts, &Pool::default())?.load(script)?)
 }
-fn drain(app: &mut Runtime) -> Result<()> {
+pub(super) fn drain(app: &mut Runtime) -> Result<()> {
     let end = Instant::now() + Duration::from_secs(5);
     while app.pending_tasks() > 0 || app.resources().timers > 0 {
         app.poll()?;

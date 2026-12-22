@@ -3,6 +3,7 @@
 mod config;
 mod data;
 mod files;
+mod network;
 mod process;
 mod system;
 use crate::{Result, native::Pool};
@@ -49,6 +50,7 @@ pub(crate) fn configure(mut host: Host, settings: &Settings, pool: &Pool) -> Res
     host.register("std.app", move |_: ()| Ok(app.clone()))?;
     let storage = Arc::new(files::Storage::new(settings, pool.data_dir())?);
     files::install(&mut host, storage.clone())?;
+    network::install(&mut host, settings, pool, storage.clone(), live)?;
     process::install(&mut host, settings, storage, live)?;
     system::install(&mut host)?;
     data::install(&mut host)?;
