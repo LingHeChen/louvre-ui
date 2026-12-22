@@ -51,7 +51,9 @@ fn parse(cmd: &str, mut args: impl Iterator<Item = OsString>) -> Result<Options>
                 opt.registry = Some(value()?)
             }
             "--locked" if cmd == "install" && !opt.locked => opt.locked = true,
-            "--offline" if !matches!(cmd, "pack" | "list") && !opt.offline => opt.offline = true,
+            "--offline" if !matches!(cmd, "pack" | "list" | "revoke") && !opt.offline => {
+                opt.offline = true
+            }
             "--allow-native"
                 if matches!(cmd, "install" | "add" | "update") && !opt.allow_native =>
             {
@@ -184,7 +186,7 @@ fn stage(root: &Path, graph: &Graph, opts: &Options) -> Result<()> {
     for (name, p) in graph {
         p.archive.syntax()?;
         p.archive.image(p.pin.source == super::Source::Bundled)?;
-        if p.approval()?.is_some()
+        if p.pin.approval()?.is_some()
             && !opts.allow_native
             && !(opts.native
                 && opts
@@ -221,7 +223,7 @@ fn stage(root: &Path, graph: &Graph, opts: &Options) -> Result<()> {
             }
             persist(&path, text.as_bytes())?;
         }
-        if let Some(approval) = p.approval()?
+        if let Some(approval) = p.pin.approval()?
             && p.trusted().is_err()
         {
             let dir = approval.parent().ok_or("no approval directory")?;
@@ -257,6 +259,27 @@ pub(crate) fn run(cmd: &str, args: impl Iterator<Item = OsString>) -> Result<()>
     }
     let previous = Lock::read(root)?;
     let existing = manifest::load(root)?;
+    if cmd == "revoke" {
+        let name = opts
+            .name
+            .as_deref()
+            .ok_or("provide an external native package name")?;
+        let pin = previous
+            .as_ref()
+            .and_then(|lock| lock.packages.get(name))
+            .ok_or("package not locked")?;
+        let path = pin
+            .approval()?
+            .ok_or("only external native executables require local consent")?;
+        if crate::native::approved(&path) {
+            fs::remove_file(&path)?;
+        }
+        println!(
+            "Revoked local approval for {name} at {} across all projects",
+            pin.sha256
+        );
+        return Ok(());
+    }
     if cmd == "list" {
         if let Some(lock) = previous {
             if lock.manifest_sha256 != Lock::fingerprint(&existing)? {

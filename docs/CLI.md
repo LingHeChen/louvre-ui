@@ -2,14 +2,14 @@
 
 ## 下载与启动
 
-从 [GitHub Releases](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.2.0) 下载压缩包和 `SHA256SUMS`。选择运行 CLI 的操作系统与 CPU 架构。核对压缩包的 SHA-256 后完整解压。安装或使用桌面 CLI 无需 Rust、Node.js、Python 或系统 Luau。源码构建、自动化验收脚本和可选类型分析各有独立的工具要求。
+从 [GitHub Releases](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.3.0) 下载压缩包和 `SHA256SUMS`。选择运行 CLI 的操作系统与 CPU 架构。核对压缩包的 SHA-256 后完整解压。安装或使用桌面 CLI 无需 Rust、Node.js、Python 或系统 Luau。源码构建、自动化验收脚本和可选类型分析各有独立的工具要求。
 
 | 系统 | 下载包 | 在解压目录里运行 |
 | --- | --- | --- |
-| macOS Apple Silicon | `louvre-ui-0.2.0-macos-arm64.tar.gz` | `./louvre-ui dev examples/hello.luau` |
-| macOS Intel | `louvre-ui-0.2.0-macos-x64.tar.gz` | `./louvre-ui dev examples/hello.luau` |
-| Windows x64 | `louvre-ui-0.2.0-windows-x64.zip` | `.\louvre-ui.exe dev examples\hello.luau` |
-| Linux x64 | `louvre-ui-0.2.0-linux-x64.tar.gz` | `./louvre-ui dev examples/hello.luau` |
+| macOS Apple Silicon | `louvre-ui-0.3.0-macos-arm64.tar.gz` | `./louvre-ui dev examples/hello.luau` |
+| macOS Intel | `louvre-ui-0.3.0-macos-x64.tar.gz` | `./louvre-ui dev examples/hello.luau` |
+| Windows x64 | `louvre-ui-0.3.0-windows-x64.zip` | `.\louvre-ui.exe dev examples\hello.luau` |
+| Linux x64 | `louvre-ui-0.3.0-linux-x64.tar.gz` | `./louvre-ui dev examples/hello.luau` |
 
 macOS 可用 `shasum -a 256 文件名`，Linux 可用 `sha256sum 文件名`，PowerShell 可用 `Get-FileHash 文件名 -Algorithm SHA256`。解压目录中的 `THIRD_PARTY.txt` 按构建目标列出依赖及随库提供的许可文本。分发应用时请保留相关版权与许可声明。压缩包未做发行签名或公证，系统可能提示未知发布者。下载来源和校验值都应确认可信。
 
@@ -41,6 +41,17 @@ louvre-ui package
 
 `run` 一次加载并打开应用。`dev` 开启文件监听、错误恢复和原生检查器。关闭窗口后继续下一条命令。`check` 会运行应用的首帧和清理逻辑，`inspect` 还会给出控件、焦点和布局。两者都不需要窗口。`check --types` 可另行调用 `luau-analyze`，参见[开发手册](DEVELOPMENT.md)。
 
+## 项目依赖
+
+```sh
+louvre-ui add json
+louvre-ui add sqlite --native
+louvre-ui list
+louvre-ui install --locked --offline
+```
+
+`add` 会同时安装并更新 `louvre.toml`、`louvre.lock`。把这两个文件提交到版本库，忽略项目的 `.louvre/`。`run`、`dev`、`check` 和 `build` 只用已验证的本地快照。外部原生包需要显式信任，原生进程可以使用当前用户的系统权限。详见[包管理、外部 CSV 示例和扩展制作](PACKAGES.md)。
+
 ## louvre.toml
 
 ```toml
@@ -65,10 +76,11 @@ postbuild = "echo Done"
 tree = ["louvre-ui", "inspect", "."]
 ```
 
-- `entry` 默认使用 `src/main.luau`。源码位于 `src/`，可以用 `require("./counter")` 引入同一个源码包中的模块。每个包上限为 256 个文件、4 MiB。项目会检查 `src/` 下全部 Luau 源文件。
+- `entry` 默认使用 `src/main.luau`。源码位于 `src/`，可以用 `require("./counter")` 引入同一个源码包中的模块。主程序与其全部依赖合计上限为 256 个源文件、4 MiB。项目会检查 `src/` 下全部 Luau 源文件。
 - `[package]` 可以省略。文件名默认取脚本主名或项目目录名，应用版本默认 `0.1.0`。`identifier` 用作 macOS 应用的稳定标识。Luau 的 `ui.app.title` 控制窗口标题。
 - `assets` 逐个声明图片，使用相对项目根目录的路径和正斜线。界面中使用相同的 `ui.Image { src = "assets/logo.png" }`。支持 PNG、JPEG、WebP、GIF、SVG、BMP、TIFF。最多 512 个文件，共 32 MiB。禁止符号链接、绝对路径和上级目录。单文件可用重复的 `--asset` 指定相对脚本目录的图片。
-- `[extensions]` 将插件声明的扩展点映射到应用中的插槽 ID。[插件清单及授权](PLUGINS.md) 仍分别由 `plugin.json` 和 `plugins.json` 管理。CLI 0.2.0 使用插件 API 0.1.0，兼容已有 `^0.1` 插件。
+- `[dependencies]` 声明 Lua 或 Luau 模块，`[native-dependencies]` 声明原生扩展。应用依赖与界面插件分别管理。
+- `[extensions]` 将插件声明的扩展点映射到应用中的插槽 ID。[插件清单及授权](PLUGINS.md) 仍分别由 `plugin.json` 和 `plugins.json` 管理。CLI 0.3.0 使用插件 API 0.1.0，兼容已有 `^0.1` 插件。
 
 旧项目没有 `louvre.toml` 时，CLI 读取 `ui.json`。执行 `louvre-ui migrate 路径` 可生成等价 TOML，原文件原样保留。两个文件同时存在时只读 TOML。配置有错会直接报错，避免悄悄切换到另一套配置。迁移命令拒绝覆盖已有文件。
 
@@ -94,6 +106,8 @@ louvre-ui run tree --project examples/workbench -- --json
 
 ## 打包与分发
 
+`pack` 制作依赖库的 `.lvpk` 文件。`build` 和 `package` 制作可以独立运行的应用。
+
 ```sh
 louvre-ui build examples/hello.luau
 louvre-ui package examples/workbench --name Writer
@@ -111,6 +125,6 @@ louvre-ui build notes --asset assets/logo.png
 
 请在对应系统上打包，架构跟随所用 CLI。macOS 调用系统 `codesign` 做本地 ad-hoc 签名，制作 DMG 时调用 `hdiutil`。如需 Developer ID、Apple 公证或 Windows Authenticode，请在发行流程中另行配置。
 
-运行时会编译应用与启用插件的 Luau，保留已解析的模块顺序、入口、插槽和获准的能力。主程序与插件代码按包去重，同一插件的多个入口共享一份代码。自定义命令、编辑器类型文件、停用插件和项目中的其他文件不会整体复制到应用。源码里实际使用的字符串和其他常量可能存在于字节码中，请勿嵌入机密。应用内的数据校验只用于发现损坏。
+运行时会编译应用、已安装依赖与启用插件的 Luau，嵌入本平台的外部原生程序及许可，保留已解析的模块顺序、入口、插槽和获准的能力。主程序与插件代码按包去重，同一插件的多个入口共享一份代码。自定义命令、编辑器类型文件、停用插件和项目中的其他文件不会整体复制到应用。源码里实际使用的字符串和其他常量可能存在于字节码中，请勿嵌入机密。应用内的数据校验只用于发现损坏。
 
 打包后可以单独移动应用，接收者无需安装 CLI 或 Rust。在 macOS 上需要保留完整的 `.app` 目录。输出也支持 `--louvre-check` 以无窗口方式加载首帧、`--louvre-inspect` 导出布局、`--louvre-licenses` 查看随附许可。macOS 可运行 `Notes.app/Contents/MacOS/LouvreRuntime --louvre-check`。

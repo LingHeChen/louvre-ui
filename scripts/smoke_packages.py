@@ -104,9 +104,21 @@ def verify(cli, registry, desktop, source, url=None):
         run("install", "--locked", ok=False)
         run("install", "--locked", "--allow-native")
         if not url:
+            fixture = project / "registry/cross-platform"
+            if fixture.is_dir():
+                shared = (fixture / "louvre.lock").read_bytes()
+                run("install", fixture, "--locked", "--offline", "--allow-native")
+                run("check", fixture)
+                require((fixture / "louvre.lock").read_bytes() == shared, "cross-target lock changed")
+                print("Replayed cross-platform lock", hashlib.sha256(shared).hexdigest(), "OK", flush=True)
             shutil.rmtree(project / "registry")
         run("install", "--offline", "--locked")
         first_frame()
+        run("revoke", "json", ok=False)
+        run("revoke", "sqlite", ok=False)
+        run("revoke", "csv")
+        run("check", ok=False)
+        run("install", "--locked", "--offline", "--allow-native")
         print("External csv worker", digest, "quoted Unicode, error recovery, tamper and consent checks OK", flush=True)
         if desktop:
             with window([binary, "run", project], home, env, "Louvre Orders 412", probe):
@@ -117,7 +129,27 @@ def verify(cli, registry, desktop, source, url=None):
                 wait("Louvre Orders 412", "rejected-order-edit")
                 main.write_text(file.replace("Louvre Orders 412", "Louvre Orders Reloaded"), encoding="utf-8")
                 wait("Louvre Orders Reloaded", "Reloaded · Louvre Orders Reloaded")
-            print("Real run, dev, rejected update, recovery with three native packages OK", flush=True)
+                # Authorization, manifest and lock changes must be observed without editing the main file.
+                run("revoke", "csv")
+                wait("Louvre Orders Reloaded", "unapproved native executable")
+                run("install", "--locked", "--allow-native", "--offline")
+                local = project / "vendor/heading"
+                (local / "src").mkdir(parents=True)
+                (local / "package.toml").write_text('name="heading"\nversion="1.0.0"\nentry="src/index.lua"\n',
+                                                    encoding="utf-8")
+                (local / "LICENSE").write_text("Louvre test fixture", encoding="utf-8")
+                title = local / "src/index.lua"
+                title.write_text('return "Louvre Package A"', encoding="utf-8")
+                run("add", "heading", "--path", "vendor/heading", "--offline")
+                main.write_text(file.replace('"Louvre Orders 412"', 'require("heading")'), encoding="utf-8")
+                wait("Louvre Package A", "Reloaded · Louvre Package A")
+                title.write_text('error("rejected-dependency-edit")', encoding="utf-8")
+                run("update", "heading", "--offline")
+                wait("Louvre Package A", "rejected-dependency-edit")
+                title.write_text('return "Louvre Package B"', encoding="utf-8")
+                run("update", "heading", "--offline")
+                wait("Louvre Package B", "Reloaded · Louvre Package B")
+            print("Real run, dev, native approval revocation, dependency reload and failure recovery OK", flush=True)
         run("run", "build")
         app = project / "dist" / ("春日花店" + SUFFIX)
         independent = base / ("Independent" + SUFFIX)
@@ -131,7 +163,7 @@ def verify(cli, registry, desktop, source, url=None):
         for marker in ("csv 1.0.0", "classic 1.0.0", "json 0.1.2", "sqlite 1.0.0", "regex 1.0.0"):
             require(marker in notices, "missing dependency license " + marker)
         if desktop:
-            with window([runner], base, env, "Louvre Orders Reloaded", probe):
+            with window([runner], base, env, "Louvre Package B", probe):
                 pass
         print("Independent app after removing CLI, sources, registry, cache and old profile:", result.strip(), flush=True)
 

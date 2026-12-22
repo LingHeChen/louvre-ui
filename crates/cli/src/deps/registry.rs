@@ -81,16 +81,36 @@ fn read(
     let config = ureq::Agent::config_builder()
         .https_only(true)
         .max_redirects(4)
+        .timeout_connect(Some(Duration::from_secs(20)))
         .timeout_global(Some(Duration::from_secs(120)))
         .build();
     let agent: ureq::Agent = config.into();
-    Ok(agent
-        .get(url.as_str())
-        .call()?
-        .body_mut()
-        .with_config()
-        .limit(limit as u64)
-        .read_to_vec()?)
+    // No partial downloads are cached. Retry transient read failures only,
+    // never certificate, size, validation or checksum failures.
+    let fetch = || -> std::result::Result<Vec<u8>, ureq::Error> {
+        agent
+            .get(url.as_str())
+            .call()?
+            .body_mut()
+            .with_config()
+            .limit(limit as u64)
+            .read_to_vec()
+    };
+    let mut retries = 0;
+    loop {
+        match fetch() {
+            Ok(bytes) => return Ok(bytes),
+            Err(
+                ureq::Error::Io(_)
+                | ureq::Error::ConnectionFailed
+                | ureq::Error::StatusCode(502..=504),
+            ) if retries < 2 => {
+                retries += 1;
+                std::thread::sleep(Duration::from_millis(300 * retries));
+            }
+            Err(error) => return Err(format!("fetch {url}: {error}").into()),
+        }
+    }
 }
 
 pub fn index(root: &Path, location: &str, offline: bool) -> Result<Vec<(String, Version, Pin)>> {

@@ -52,6 +52,7 @@ Project dependencies
   louvre-ui install [DIR] [--locked] [--offline] [--allow-native]
   louvre-ui update [NAME] [--allow-native]          Refresh compatible dependency pins
   louvre-ui remove NAME                             Remove a direct dependency
+  louvre-ui revoke NAME                             Revoke this native digest locally across projects
   louvre-ui list [DIR]                              List locked packages and checksums
   louvre-ui pack DIR [-o FILE.lvpk]                 Build a distributable library archive
   Use --project DIR to select another project. Bundled libraries: json, classic,
@@ -115,7 +116,7 @@ fn run() -> Result<ExitCode> {
     }
     if matches!(
         command,
-        "add" | "install" | "update" | "remove" | "list" | "pack"
+        "add" | "install" | "update" | "remove" | "list" | "pack" | "revoke"
     ) {
         deps::run(command, args)?;
         return Ok(ExitCode::SUCCESS);

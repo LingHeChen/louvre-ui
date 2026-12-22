@@ -2,7 +2,7 @@
 
 用 Luau 写原生桌面界面，保存脚本后预览变化。Louvre UI 的预编译 CLI 内置 Luau 和 GPUI，运行、调试、打包都无需安装 Rust、Node.js 或 Luau 解释器。需要接入本地引擎时，可以在 Rust 宿主中注册数据、系统能力和后台任务。
 
-[下载 v0.2.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.2.0) · [CLI 手册](docs/CLI.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
+[下载 v0.3.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.3.0) · [CLI 手册](docs/CLI.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
 
 ## 两分钟打开一个窗口
 
@@ -23,6 +23,20 @@
 
 成品在 `examples/dist/`。macOS 生成 `hello.app`，Windows 生成 `hello.exe`，Linux 生成 `hello`。程序包含当前平台的运行时与 Luau 字节码，可以单独移动和启动。详细平台要求、签名状态和 DMG 命令见[打包说明](docs/CLI.md#打包与分发)。
 
+## 在订单应用里试用 Lua 和 Rust 包
+
+在解压目录中运行下面三条命令。查看订单后关闭窗口，再执行打包。全程可以断网。
+
+```sh
+./louvre-ui install examples/package-lab --locked --offline
+./louvre-ui dev examples/package-lab
+./louvre-ui build examples/package-lab
+```
+
+[春日花店](examples/package-lab/src/main.luau) 用原版 `rxi/json.lua` 读取订单，`rxi/classic` 创建对象，Rust `regex` 校验单号，`rusqlite` 统计 3 笔订单合计 412 元。成品位于 `examples/package-lab/dist/`。
+
+在自己的项目目录执行 `louvre-ui add json`、`louvre-ui add sqlite --native`，随后就可以用 `require("json")` 和 `require("sqlite")`。在[包管理手册](docs/PACKAGES.md)中还可以试用独立发布的 Rust CSV 扩展。外部原生程序拥有本机用户权限，安装前请核对来源与摘要。
+
 ## 从单文件到完整项目
 
 把 CLI 所在目录加入 PATH 后，可以在任意目录执行下面的命令。`new` 接受尚未使用的文件名或目录名。
@@ -37,7 +51,7 @@ louvre-ui check
 louvre-ui dev
 ```
 
-新项目用 `louvre.toml` 配置入口、插件插槽、包名和自定义命令。`louvre-ui scripts` 列出命令，`louvre-ui run build` 执行名为 `build` 的脚本。旧项目可以继续读取 `ui.json`，也可以用 `louvre-ui migrate` 生成 TOML。
+新项目用 `louvre.toml` 配置入口、依赖、插件插槽、包名和自定义命令。`louvre-ui scripts` 列出命令，`louvre-ui run build` 执行名为 `build` 的脚本。旧项目可以继续读取 `ui.json`，也可以用 `louvre-ui migrate` 生成 TOML。
 
 ```toml
 entry = "src/main.luau"
@@ -73,10 +87,12 @@ tree = ["louvre-ui", "inspect", "."]
 ```sh
 git clone https://github.com/LingHeChen/louvre-ui.git
 cd louvre-ui
+cargo build --locked --release -p louvre-regex -p louvre-sqlite
+export LOUVRE_NATIVE_DIR="$PWD/target/release"
 cargo build --locked --release -p louvre-cli --features desktop
 ```
 
-需要 Rust stable、Cargo 和本机 C/C++ 工具链。桌面版还需要 GPUI 对应平台的图形开发环境。实测环境与平台范围见[最新验收记录](docs/VERIFICATION-P3-P5.md)。
+以上示例使用 POSIX shell。PowerShell 中将 `export` 那一行换成 `$env:LOUVRE_NATIVE_DIR = (Resolve-Path target/release).Path`。需要 Rust stable、Cargo 和本机 C/C++ 工具链。桌面版还需要 GPUI 对应平台的图形开发环境。打包及三平台验收步骤见[开发手册](docs/DEVELOPMENT.md)。
 
 ```sh
 cargo run --locked -p louvre-demos --features desktop -- todo
@@ -152,7 +168,10 @@ cargo run --locked -p louvre-ui --example embedded
 | [crates/core](crates/core) | `louvre-ui` | 公开的 Rust 接口、Luau VM、任务调度、不可变快照、输入模型、语义和 Headless |
 | [crates/core/luau](crates/core/luau) | 随 `louvre-ui` 内嵌 | 内嵌 SDK，提供组件、响应式状态、主题、路由与生命周期 |
 | [crates/gpui](crates/gpui) | `louvre-gpui` | GPUI 桌面后端、独立组件视图、缓存、动画、输入法、剪贴板、无障碍适配 |
-| [crates/cli](crates/cli) | `louvre-cli` | 单文件和项目开发、脚本命令、热更新、布局检查、插件管理与原生打包 |
+| [crates/cli](crates/cli) | `louvre-cli` | 单文件和项目开发、脚本命令、热更新、布局检查、包与插件管理、原生打包 |
+| [crates/native-sdk](crates/native-sdk) | `louvre-native` | 原生扩展进程的请求、响应和类型化分发 |
+| [extensions](extensions) | `louvre-csv`、`louvre-regex`、`louvre-sqlite` | 独立可执行扩展与 Luau 接口 |
+| [examples/package-lab](examples/package-lab) | 独立 Luau 应用 | 同时使用 Lua 模块、Rust 扩展和跨平台锁文件的订单示例 |
 | [crates/plugins](crates/plugins) | `louvre-plugins` | 插件清单、宿主授权、扩展点、版本和依赖解析 |
 | [examples/workbench](examples/workbench) | 独立 Luau 应用 | 可独立运行的 Luau 写作台，包含统计和目标插件 |
 | [demos](demos) | `louvre-demos` | 应用脚本、数据、分析任务和验收用例，业务逻辑留在宿主 |
@@ -168,7 +187,7 @@ scripts/check.sh
 cargo run --locked --release -p louvre-demos --bin benchmark -- 5
 ```
 
-默认 `cargo test` 运行核心、插件、无窗口 CLI 和示例测试。`scripts/check.sh` 需要 Rustfmt、Clippy 和 POSIX shell，默认还检查原生后端。它会验证依赖边界、运行测试，并创建两个独立 Cargo 工作区检查核心与插件宿主的接入。指定 `LUAU_ANALYZE` 或在 PATH 中提供 `luau-analyze` 可附加检查 SDK 的严格类型。
+默认 `cargo test` 运行核心、插件、原生协议、无窗口 CLI 和示例测试。`scripts/check.sh` 需要 Rustfmt、Clippy 和 POSIX shell，默认还检查原生后端。它会验证依赖边界、运行测试，并创建两个独立 Cargo 工作区检查核心与插件宿主的接入。指定 `LUAU_ANALYZE` 或在 PATH 中提供 `luau-analyze` 可附加检查 SDK 的严格类型。
 
 - [应用开发与 API](docs/API.md) 覆盖事件、状态、控件、任务和后端约定。
 - [控件与原生交互](docs/CONTROLS.md) 介绍样式、表格、动画、编辑器与无障碍。

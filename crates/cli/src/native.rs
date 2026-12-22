@@ -11,7 +11,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::{BufReader, Read, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex, RwLock, mpsc},
     time::{Duration, Instant},
@@ -33,6 +33,15 @@ pub fn home() -> Result<PathBuf> {
         .join(".louvre-ui"))
 }
 
+pub(crate) fn approved(file: &Path) -> bool {
+    let Some(sha) = file.file_name().and_then(|v| v.to_str()) else {
+        return false;
+    };
+    file.parent()
+        .is_some_and(|dir| crate::project::directory(dir).is_ok())
+        && crate::project::read(file, 128).ok().as_deref() == Some(sha)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Program {
     Bundled(String),
@@ -43,10 +52,17 @@ pub enum Program {
 pub struct Image {
     pub program: Program,
     pub methods: BTreeSet<String>,
+    /// Development consent is local to the machine. Packaged applications
+    /// are themselves the distribution/trust unit, with no host paths.
+    #[serde(skip)]
+    pub approval: Option<PathBuf>,
 }
 pub type Images = BTreeMap<String, Image>;
 
 impl Image {
+    fn allowed(&self) -> bool {
+        self.approval.as_deref().is_none_or(approved)
+    }
     fn binary(&self) -> Result<Vec<u8>> {
         let bytes = match &self.program {
             Program::Bundled(name) => {
@@ -212,6 +228,10 @@ impl Client {
         if token.is_some_and(Cancellation::is_cancelled) {
             return Err("native task cancelled".into());
         }
+        if !self.image.allowed() {
+            *slot = None;
+            return Err("native approval was revoked".into());
+        }
         if slot.is_none() {
             *slot = Some(Worker::start(&self.image, self.data.as_ref())?);
         }
@@ -240,6 +260,14 @@ impl Pool {
             data: Some(home()?.join("data").join(name)),
             ..Self::default()
         })
+    }
+
+    #[cfg(feature = "desktop")]
+    pub fn retire_revoked(&self) {
+        self.clients
+            .write()
+            .expect("client registry")
+            .retain(|_, c| c.image.allowed());
     }
 
     /// Unchanged dependencies keep connections across ordinary Luau edits.

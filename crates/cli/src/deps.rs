@@ -72,6 +72,14 @@ struct Pin {
     native: bool,
     artifact: Option<String>,
 }
+impl Pin {
+    fn approval(&self) -> Result<Option<PathBuf>> {
+        if self.native && self.source != Source::Bundled {
+            return Ok(Some(native::home()?.join("approved").join(&self.sha256)));
+        }
+        Ok(None)
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Lock {
@@ -223,17 +231,9 @@ impl Selected {
             bytes,
         }))
     }
-    fn approval(&self) -> Result<Option<PathBuf>> {
-        if self.pin.native && self.pin.source != Source::Bundled {
-            return Ok(Some(
-                native::home()?.join("approved").join(&self.pin.sha256),
-            ));
-        }
-        Ok(None)
-    }
     fn trusted(&self) -> Result<()> {
-        if let Some(path) = self.approval()?
-            && project::read(&path, 128).ok().as_deref() != Some(self.pin.sha256.as_str())
+        if let Some(path) = self.pin.approval()?
+            && !native::approved(&path)
         {
             return Err(format!("unapproved native executable in {} ({}). Review the package, then run louvre-ui install --allow-native",self.archive.manifest.name,self.pin.sha256).into());
         }
@@ -275,7 +275,7 @@ pub fn load(
         }
         let selected = Selected::verify(&name, pin, bytes)?;
         selected.trusted()?;
-        if let Some(approval) = selected.approval()? {
+        if let Some(approval) = selected.pin.approval()? {
             installed.watched.insert(approval);
         }
         installed.watched.insert(file);
@@ -292,7 +292,8 @@ pub fn load(
     imports.insert(String::new(), direct.keys().map(|k| entry(k)).collect());
     for (name, p) in &graph {
         let a = &p.archive;
-        if let Some(image) = a.image(p.pin.source == Source::Bundled)? {
+        if let Some(mut image) = a.image(p.pin.source == Source::Bundled)? {
+            image.approval = p.pin.approval()?;
             installed.native.insert(name.clone(), image);
         }
         installed

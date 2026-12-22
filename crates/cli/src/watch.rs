@@ -97,6 +97,8 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
                     let pool = pool.clone();
                     if handle
                         .update(move |app| {
+                            // Permission revocation must outlive a failed reload.
+                            pool.retire_revoked();
                             let project = next.map_err(Error::new)?;
                             let warning = pool.stage(&project.installed.native, || {
                                 project.plugins.apply(app, Some(project.app))

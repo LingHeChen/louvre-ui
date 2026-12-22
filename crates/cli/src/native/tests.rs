@@ -157,6 +157,7 @@ fn fake(script: &str) -> Client {
         image: Image {
             program: Program::External(B64.encode(format!("#!/bin/sh\nread -r input\n{script}\n"))),
             methods: BTreeSet::from(["get".into()]),
+            approval: None,
         },
         worker: Mutex::default(),
     }
@@ -185,4 +186,39 @@ fn wrong_ids_exits_malformed_replies_and_stalled_workers_are_retired() {
         assert!(start.elapsed() < Duration::from_secs(10));
         assert!(client.worker.lock().unwrap().is_none());
     }
+}
+
+#[cfg(louvre_workers)]
+#[test]
+fn a_revoked_client_cannot_reuse_an_existing_process_or_embed_dev_paths() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sha = "a".repeat(64);
+    let stamp = tmp.path().join(&sha);
+    fs::write(&stamp, &sha).unwrap();
+    let mut image = workers().remove("regex").unwrap();
+    image.approval = Some(stamp.clone());
+    let packed = serde_json::to_string(&image).unwrap();
+    assert!(!packed.contains(&sha));
+    let deployed: Image = serde_json::from_str(&packed).unwrap();
+    assert!(deployed.approval.is_none());
+    let client = Client {
+        image,
+        worker: Mutex::default(),
+        data: None,
+    };
+    let call = || Invocation {
+        package: "regex".into(),
+        method: "is_match".into(),
+        params: serde_json::json!({"pattern":"abc","text":"abc"}),
+    };
+    assert_eq!(client.call(call(), None).unwrap(), true);
+    fs::remove_file(stamp).unwrap();
+    assert!(
+        client
+            .call(call(), None)
+            .unwrap_err()
+            .to_string()
+            .contains("revoked")
+    );
+    assert!(client.worker.lock().unwrap().is_none());
 }

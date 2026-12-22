@@ -284,6 +284,7 @@ impl Archive {
         Ok(Some(crate::native::Image {
             program,
             methods: spec.methods.clone(),
+            approval: None,
         }))
     }
 }

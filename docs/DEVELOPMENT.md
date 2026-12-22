@@ -16,10 +16,14 @@ louvre-ui dev my-app
 修改框架本身时，在仓库根目录使用 Rust stable、Cargo 和本机原生编译工具链安装桌面 CLI。只需要检查和无窗口测试时可省略 `--features desktop`。
 
 ```sh
+cargo build --locked --release -p louvre-regex -p louvre-sqlite
+export LOUVRE_NATIVE_DIR="$PWD/target/release"
 cargo install --locked --path crates/cli --features desktop
 louvre-ui --version
 louvre-ui --help
 ```
+
+`LOUVRE_NATIVE_DIR` 仅在编译 CLI 时指定，PowerShell 使用 `$env:LOUVRE_NATIVE_DIR = (Resolve-Path target/release).Path`。省略后仍可使用纯脚本和兼容本平台的外部包，`sqlite` 与 `regex` 两个内置原生包需要带对应程序的 CLI。官方预编译版已包含它们。
 
 ## 文件和类型
 
@@ -29,6 +33,8 @@ louvre-ui --help
 | `src/main.luau` | 返回根控件或 `ui.app`，可以相对导入其他文件 |
 | `src/counter.luau` | 演示具名状态和独立组件 |
 | `.luaurc`、`.louvre-ui/` | 将 `@sdk` 解析到生成的类型定义，供 Luau 编辑器和静态分析器使用 |
+| `louvre.lock` | 提交到版本库，锁定应用依赖、来源和内容摘要 |
+| `.louvre/` | 项目本地包缓存和 `@pkg` 类型定义，由 `install` 重建 |
 | `plugins.json`、`plugins/` | 可选的宿主授权表与插件代码，详见[插件管理](PLUGINS.md) |
 
 编辑器需要支持 Luau 与 `.luaurc` 别名。启用 `--!strict`，用 `require("@sdk/ui")` 和 `require("@sdk/host")` 获得状态泛型、控件属性、样式、事件和宿主 API 提示。可以用 `louvre-ui sdk my-app` 刷新生成的定义。命令会拒绝覆盖手写文件或已有的不同别名配置。运行时始终使用二进制内嵌的 SDK，生成的文件只用于分析。
@@ -73,3 +79,20 @@ louvre-ui check examples/workbench/plugins/goal --types
 **无窗口排查**　`inspect` 打印层级、模块、组件、逻辑像素坐标与源码位置。`--json` 还提供焦点顺序、语义动作、授权、资源计数和 VM 堆用量。输出省略正文、输入值、虚拟表格单元格与宿主数据。标识符和源码路径仍是可见的。Headless 使用确定性文本度量，和操作系统字体实际像素可能不同。
 
 开发时可直接修改[写作台](../examples/workbench)。⌘/Ctrl + J 切换文稿，⌘/Ctrl + E 隐藏或重新挂载侧栏。运行 `scripts/macos-demo.sh --release workbench` 得到的本地应用会使用包内的独立副本。重复生成会刷新构建目录中的示例文件，请在仓库示例或自己的应用目录中开发。
+
+## 包管理与跨平台验证
+
+应用直接用 `require("json")`，需要编辑器补全时可以用 `require("@pkg/json")`。更新默认配置可执行 `louvre-ui sdk`。手动配置的 `.luaurc` 可以在 `aliases` 下添加 `"pkg": "./.louvre/types"`。`check --types` 在临时目录按已锁定的模块图分析项目，保留原始源码。手写的编辑器别名不会向运行时注册新模块。
+
+制作者可在仓库根目录运行下面的命令生成本机测试索引。先按上文构建内置扩展并设置 `LOUVRE_NATIVE_DIR`。Windows 把可执行文件路径替换为对应的 `.exe`。
+
+```sh
+cargo build --release --locked -p louvre-csv
+cargo build --release --locked -p louvre-cli --features desktop
+python3 -B scripts/assemble_registry.py target/release/louvre-ui target/release target/local-registry --single --fixture
+python3 -B scripts/smoke_packages.py target/release/louvre-ui target/local-registry --desktop
+```
+
+[构建流水线](../.github/workflows/cli.yml) 汇总四个目标的 CSV 程序，只在 Linux 生成一次跨平台测试项目和锁文件。每端都用移除 Cargo、rustc 和已有 CLI 的 PATH 重新安装、测试缓存与授权、打包，再删除源目录和旧用户配置，运行移动后的独立应用。Windows 读取原生窗口，Linux 用 Xvfb 和软件渲染。托管 Mac 测试首帧和签名，已登录的 Mac 另用 `--desktop` 检查窗口。
+
+发布后可手动运行[下载验收](../.github/workflows/verify-release.yml)，传入已核对的 `SHA256SUMS` 文件自身的 SHA-256。它使用公开地址下载成品和索引。相同的本机命令是 `python3 -B scripts/verify_release.py <摘要> --desktop`。在支持 Rosetta 的 Apple Silicon 上附加 `--arch x64` 可检查 Intel 包。应用开发者只用下载 CLI，以上制作者脚本不参与日常运行。

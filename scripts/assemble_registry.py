@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Publish pure Lua and a single portable Rust package with prebuilt targets."""
 import argparse
+import hashlib
+import os
 from pathlib import Path
 import platform
 import shutil
@@ -46,11 +48,43 @@ def assemble(cli, workers, target, single=False):
         (target / "registry.toml").write_bytes(("format = 1\n\n" + "\n".join(records)).encode("utf-8"))
 
 
+def portable_fixture(cli, target):
+    """Resolve once on the index builder, then share only the manifest, lock and source."""
+    dest = target / "cross-platform"
+    with tempfile.TemporaryDirectory(prefix="louvre-lock-") as tmp:
+        work = Path(tmp)
+        for item in target.iterdir():
+            if item.is_file():
+                shutil.copyfile(item, work / item.name)
+        project = work / "sample"
+        (project / "src").mkdir(parents=True)
+        (project / "louvre.toml").write_bytes(b'entry = "src/main.luau"\n')
+        (project / "src/main.luau").write_bytes((
+            'local row = require("csv").parse("flower,amount\\nrose,128\\n")[1]\n'
+            'local json = require("json")\n'
+            'assert(json.decode(json.encode(row)).amount == "128")\n'
+            'return require("ui").Text{row.flower}\n'
+        ).encode())
+        env = dict(os.environ, LOUVRE_HOME=str(work / "profile"))
+        for name, flags in [("json", []), ("csv", ["--native"])]:
+            subprocess.run([cli.resolve(), "add", name, *flags, "--registry", "../registry.toml"],
+                           env=env, cwd=project, check=True)
+        dest.mkdir(exist_ok=True)
+        (dest / "src").mkdir(exist_ok=True)
+        for name in ("louvre.toml", "louvre.lock", "src/main.luau"):
+            shutil.copyfile(project / name, dest / name)
+        print("Generated cross-platform lock", hashlib.sha256((dest / "louvre.lock").read_bytes()).hexdigest())
+
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("cli", type=Path)
     parser.add_argument("workers", type=Path)
     parser.add_argument("target", type=Path)
     parser.add_argument("--single", action="store_true", help="test one local target")
+    parser.add_argument("--fixture", action="store_true", help="also generate a portable CI test project")
     args = parser.parse_args()
     assemble(args.cli, args.workers, args.target, args.single)
+    if args.fixture:
+        portable_fixture(args.cli, args.target)

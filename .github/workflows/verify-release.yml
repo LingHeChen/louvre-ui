@@ -1,0 +1,54 @@
+name: Verify published CLI
+
+on:
+  workflow_dispatch:
+    inputs:
+      checksums_sha256:
+        description: SHA-256 of the published SHA256SUMS verified by the maintainer
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      CHECKSUM: ${{ inputs.checksums_sha256 }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Linux windowing tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 libx11-xcb1 \
+            libwayland-client0 libfontconfig1 libvulkan1 mesa-vulkan-drivers \
+            xvfb xauth xdotool dbus-x11 fonts-dejavu-core fonts-noto-cjk
+      - name: Download, verify, install over HTTPS, run and package without a compiler
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows)
+              python -B scripts/verify_release.py "$CHECKSUM" --desktop
+              ;;
+            Linux)
+              unset WAYLAND_DISPLAY
+              export XDG_RUNTIME_DIR="$RUNNER_TEMP/louvre-runtime"
+              mkdir -m 700 -p "$XDG_RUNTIME_DIR"
+              export LIBGL_ALWAYS_SOFTWARE=1
+              dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" \
+                python3 -B scripts/verify_release.py "$CHECKSUM" --desktop
+              ;;
+            macOS)
+              python3 -B scripts/verify_release.py "$CHECKSUM"
+              ;;
+          esac

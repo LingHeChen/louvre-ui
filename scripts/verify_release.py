@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Consume the public download and HTTPS registry using an independently supplied SHA256SUMS hash."""
+import argparse
+import hashlib
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from smoke_cli import ROOT, WIN, require
+from smoke_packages import verify
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def download(url, path):
+    subprocess.run([
+        "curl.exe" if WIN else "curl", "-q", "--fail", "--silent", "--show-error", "--location",
+        "--proto", "=https", "--proto-redir", "=https", "--retry", "4", "--retry-all-errors",
+        "--connect-timeout", "25", "--max-time", "360", "--output", path, url,
+    ], check=True, timeout=900)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("checksums_sha256", help="SHA-256 of the expected SHA256SUMS file")
+    parser.add_argument("--desktop", action="store_true", help="also require real application windows")
+    parser.add_argument("--local", type=Path, help="exercise staged assets before publishing")
+    parser.add_argument("--arch", choices=("arm64", "x64"), help="also supports Intel CLI under Rosetta")
+    args = parser.parse_args()
+    require(re.fullmatch(r"[0-9a-f]{64}", args.checksums_sha256), "Expected a lowercase SHA-256 digest")
+    cargo = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+    version = re.search(r'^version = "(\d+\.\d+\.\d+)"$', cargo, re.MULTILINE).group(1)
+    base = "https://github.com/LingHeChen/louvre-ui/releases/download/v" + version + "/"
+    system = {"darwin": "macos", "win32": "windows", "linux": "linux"}[sys.platform]
+    arch = args.arch or {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine().lower()]
+    folder = f"louvre-ui-{version}-{system}-{arch}"
+    name = folder + (".zip" if WIN else ".tar.gz")
+    with tempfile.TemporaryDirectory(prefix="louvre-download-") as tmp:
+        root = Path(tmp)
+        registry = root / "registry"
+        registry.mkdir()
+
+        def get(file, expected, dest=root):
+            path = dest / file
+            if args.local:
+                shutil.copyfile(args.local / file, path)
+            else:
+                download(base + file, path)
+            require(digest(path) == expected, "checksum mismatch " + file)
+            print("Verified", file, expected, flush=True)
+            return path
+
+        sums = get("SHA256SUMS", args.checksums_sha256).read_text(encoding="utf-8")
+        checks = {}
+        for line in sums.splitlines():
+            sha, file = line.split("  ")
+            require(file not in checks and re.fullmatch(r"[0-9a-f]{64}", sha), "bad checksum entry")
+            checks[file] = sha
+        archive = get(name, checks[name])
+        for file in ("registry.toml", "json-0.1.2.lvpk", "classic-1.0.0.lvpk", "csv-1.0.0.lvpk"):
+            get(file, checks[file], registry)
+        shutil.unpack_archive(archive, root / "unpacked")
+        install = root / "unpacked" / folder
+        binary = install / ("louvre-ui.exe" if WIN else "louvre-ui")
+        verify(binary, registry, args.desktop, install / "examples/package-lab",
+               None if args.local else base + "registry.toml")
+
+
+if __name__ == "__main__":
+    main()

@@ -139,9 +139,11 @@ def main():
         if len(json.loads(report)["modules"]) != 3:
             raise SystemExit("Archive is missing workbench plugins")
         if parsed.registry:
+            # Windows also searches cwd for executables. Start outside the
+            # archive's bin directory to exercise the same clean consumer PATH.
             subprocess.run([sys.executable, "-B", ROOT / "scripts/smoke_packages.py", bin_path,
                             parsed.registry.resolve(strict=True), "--example", installed / "examples/package-lab"],
-                           cwd=installed, check=True, timeout=240)
+                           cwd=clean, check=True, timeout=240)
         print(archive.name, archive.stat().st_size, "bytes. Extracted CLI and examples OK.")
 
 

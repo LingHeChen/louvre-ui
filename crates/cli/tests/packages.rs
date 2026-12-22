@@ -329,3 +329,30 @@ fn install_rejects_linked_destinations_and_preserves_manifest_permissions() {
     p.exec(&["add", "json"], true);
     assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o640);
 }
+
+#[test]
+fn install_rejects_wrong_architecture_and_implicit_native_dependencies() {
+    let p = Project::create();
+    let package = p.package("third", "1.0.0", "", "return 123");
+    let nonlocal = if cfg!(target_os = "linux") {
+        "windows-x64"
+    } else {
+        "linux-x64"
+    };
+    fs::write(package.join("worker"), "do not execute").unwrap();
+    let manifest = fs::read_to_string(package.join("package.toml")).unwrap();
+    fs::write(package.join("package.toml"),format!("{manifest}\n[native]\nprotocol=1\nmethods=['read']\n[native.binaries]\n{nonlocal}='worker'\n")).unwrap();
+    let old = p.read("louvre.toml");
+    p.exec(&["pack", "third-1.0.0"], true);
+    p.exec(&["add", "third", "--path", "third-1.0.0.lvpk"], false);
+    assert!(
+        p.exec(
+            &["add", "third", "--path", "third-1.0.0.lvpk", "--native"],
+            false
+        )
+        .contains("executable for third")
+    );
+    assert_eq!(p.read("louvre.toml"), old);
+    assert!(!p.root().join("louvre.lock").exists());
+    assert!(!p.0.path().join("profile/approved").exists());
+}
