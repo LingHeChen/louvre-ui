@@ -3,6 +3,8 @@ name = "louvre-cli"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+repository.workspace = true
+license-file.workspace = true
 description = "Project scaffolding, validation and development tools for Louvre UI"
 
 [[bin]]

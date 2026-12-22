@@ -3,6 +3,8 @@ name = "louvre-gpui"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+repository.workspace = true
+license-file.workspace = true
 description = "GPUI desktop renderer for Louvre UI"
 
 [dependencies]

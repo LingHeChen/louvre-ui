@@ -7,6 +7,8 @@ resolver = "3"
 version = "0.1.0"
 edition = "2024"
 publish = false
+repository = "https://github.com/LingHeChen/louvre-ui"
+license-file = "LICENSE"
 
 [workspace.dependencies]
 louvre-ui = { path = "crates/core" }

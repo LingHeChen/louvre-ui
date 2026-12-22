@@ -3,6 +3,8 @@ name = "louvre-ui"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+repository.workspace = true
+license-file.workspace = true
 description = "Renderer-independent Louvre UI runtime and deterministic headless renderer"
 
 [dependencies]

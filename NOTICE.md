@@ -1,8 +1,10 @@
 # Louvre UI 来源与许可说明
 
-Louvre UI 的仓库名为 `louvre-ui`。工作区用于独立开发和本地验收，Cargo 包暂时关闭发布。尚未为整个新项目另外选定发行许可证。
+Copyright (c) 2026 LingHeChen
 
-- Luau 响应式依赖图、路由、快照解析等代码沿用了 [LingHeChen/qingban](https://github.com/LingHeChen/qingban) 中的框架部分并作了改写。保留原项目的 [MITNC-1.0 声明和全文](docs/MITNC-1.0.txt)，包括原版权声明及第 2 节。
+除另有声明的部分外，Louvre UI 采用 [MITNC-1.0（MIT + NO CLAUDE）](LICENSE)。许可文本来自 [the-shop/mitnc](https://github.com/the-shop/mitnc)。
+
+- Luau 响应式依赖图、路由、快照解析等代码沿用了 [LingHeChen/qingban](https://github.com/LingHeChen/qingban) 中的框架部分并作了改写。根目录的 [LICENSE](LICENSE) 保留了原项目的版权声明及 MITNC-1.0 全文，包括第 2 节。
 - GPUI 视图、测量、文本缓存、虚拟表格等实现基于同一作者的本地 `mlua-gpui-demo` 原型重构，现以独立的 Rust 快照与事件接口连接宿主。构建和运行均不读取原型目录。
 - 原生文本输入适配部分参考并改写了 Zed Industries 的 GPUI 0.2.2 `examples/input.rs`。保留 [Apache-2.0 声明和全文](docs/GPUI-APACHE-2.0.txt)。本项目将编辑状态抽到独立的 Rust 模型，并增加多行文本、分文档选区、组合输入及无障碍支持。
 - 依赖版本与源记录在 [Cargo.lock](Cargo.lock) 中。各依赖保留其各自的版权与许可证。

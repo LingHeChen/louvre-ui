@@ -3,6 +3,8 @@ name = "louvre-plugins"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+repository.workspace = true
+license-file.workspace = true
 description = "Manifest validation and transactional plugin resolution for Louvre UI"
 
 [dependencies]

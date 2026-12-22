@@ -2,13 +2,15 @@
 
 Louvre UI 是一个用 Rust 和 Luau 构建原生桌面应用的框架。用 Luau 编写界面和交互，用 Rust 提供数据、系统能力和后台任务。保存脚本即可预览更新，加载失败时窗口会保留上一版。
 
-仓库名为 `louvre-ui`，当前版本为 `0.1.0`。桌面后端使用 GPUI，同一个应用也可以通过 Headless 后端做无窗口测试。Luau 随 Rust 构建，运行时无需 Node.js、浏览器或额外安装的解释器。
+当前版本为 `0.1.0`，采用 [MITNC-1.0（MIT + NO CLAUDE）](LICENSE) 许可。桌面后端使用 GPUI，同一个应用也可以通过 Headless 后端做无窗口测试。Luau 随 Rust 构建，运行时无需 Node.js、浏览器或额外安装的解释器。
 
 ## 先体验带插件的写作台
 
-在仓库根目录运行下面的命令。第一次构建需要 Rust stable、Cargo 和本机原生编译工具链。
+第一次构建需要 Rust stable、Cargo 和本机原生编译工具链。已克隆仓库的读者可以直接在仓库根目录执行最后一行。
 
 ```sh
+git clone https://github.com/LingHeChen/louvre-ui.git
+cd louvre-ui
 cargo run --locked -p louvre-cli --features desktop -- dev examples/workbench
 ```
 
@@ -135,6 +137,9 @@ cargo run --locked --release -p louvre-demos --bin benchmark -- 5
 - [控件与原生交互](docs/CONTROLS.md) 介绍样式、表格、动画、编辑器与无障碍。
 - [P3–P5 验收记录](docs/VERIFICATION-P3-P5.md) 包含实际窗口、插件与权限验证、5 万条订单回归和可执行文件大小。
 - [P0–P2 验收记录](docs/VERIFICATION.md) 保留原先的控件、输入、布局和渲染基线。
-- [来源与许可证](NOTICE.md) 记录沿用部分的来源与声明。
 
 当前实现覆盖 P0–P5。插件从本地目录安装，各贡献运行在独立的进程内 Luau VM，适合由宿主管理和审核的扩展。轻办集成属于后续 P6。框架沿用了早期原型和轻办中的部分实现，构建与运行不依赖它们的仓库。
+
+## 许可证
+
+Louvre UI 采用 [MITNC-1.0（MIT + NO CLAUDE）](LICENSE)。许可允许符合条件的使用者商用、修改和分发。复制和再分发时须保留版权声明、许可声明及第 2 节的限制。具体条款见 [LICENSE](LICENSE)，第三方代码的来源与许可见 [NOTICE.md](NOTICE.md)。
