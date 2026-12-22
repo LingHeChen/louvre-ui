@@ -394,3 +394,70 @@ fn wrap_supports_methods_nil_arguments_and_clean_failure_of_parent() -> Result<(
     assert_eq!(app.frame().root.text, "complete");
     Ok(())
 }
+
+#[test]
+fn debounce_and_throttle_restore_their_previous_window_on_rollback() -> Result<()> {
+    let mut app = Runtime::load(
+        r#"
+        local ui,timer=require("ui"),require("timer")
+        local value=ui.state("idle")
+        local debounce=timer.debounce(60000,function() error("obsolete work") end)
+        local throttle=timer.throttle(60000,function() value:set("accepted") end)
+        return ui.Column{
+            ui.Text{id="value",text=value},
+            ui.Button{id="start",onClick=debounce},
+            ui.Button{id="fail",onClick=function()
+                assert(throttle())
+                debounce()
+                error("rollback")
+            end},
+            ui.Button{id="retry",onClick=function()
+                assert(throttle() and not throttle())
+                for i=1,50 do debounce() end
+                timer.cancel(debounce())
+            end}}
+    "#,
+    )?;
+    app.dispatch("start", Event::Press)?;
+    assert!(app.dispatch("fail", Event::Press).is_err());
+    assert_eq!(app.resources().timers, 1);
+    assert_eq!(app.frame().find("value").unwrap().text, "idle");
+    app.dispatch("retry", Event::Press)?;
+    assert_eq!(app.resources(), Default::default());
+    assert_eq!(app.frame().find("value").unwrap().text, "accepted");
+    Ok(())
+}
+
+#[test]
+fn cancelling_a_scope_resumes_an_independent_waiter_only_after_commit() -> Result<()> {
+    let mut app = Runtime::load(
+        r#"
+        local ui,t=require("ui"),require("task")
+        local group=t.scope()
+        local state=ui.state("busy")
+        local child=group:run(function() await(t.sleep(60000)) end)
+        async(function()
+            local ok,err=pcall(await, child)
+            assert(not ok and err=="cancelled")
+            state:set("cancelled")
+        end)
+        return ui.Column{
+            ui.Text{id="value",text=state},
+            ui.Button{id="fail",onClick=function() group:cancel(); error("rollback") end},
+            ui.Button{id="stop",onClick=function()
+                assert(t.status(child)=="pending")
+                group:cancel()
+                group:cancel()
+                assert(t.status(child)=="cancelled" and state:get()=="busy")
+            end}}
+    "#,
+    )?;
+    assert!(app.dispatch("fail", Event::Press).is_err());
+    assert_eq!(app.resources().timers, 1);
+    app.dispatch("stop", Event::Press)?;
+    assert_eq!(app.resources().timers, 1);
+    drain(&mut app)?;
+    assert_eq!(app.frame().find("value").unwrap().text, "cancelled");
+    assert_eq!(app.resources(), Default::default());
+    Ok(())
+}

@@ -14,7 +14,7 @@
 ./louvre-ui build examples/network
 ```
 
-- [单文件示例](../examples/async.luau) 点击「并行加载」，两项任务按传入顺序返回。快速连点只触发最后一次。
+- [单文件示例](../examples/async.luau) 点击「并行加载」，两项任务按传入顺序返回。快速连点只触发最后一次。加载时再次点击可同时取消两项任务。
 - [纸笺](../examples/desktop/src/main.luau) 编辑一段文字，打开独立预览窗口，试试右键菜单、复制和保存。草稿保存在当前应用的数据目录。
 - [网络示例](../examples/network/src/main.luau) 点击「刷新」后访问 `https://httpbin.org/json`。再次点击可取消。安装时无需联网，实际请求需要网络。
 

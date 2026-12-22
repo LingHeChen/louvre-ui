@@ -251,3 +251,30 @@ fn picking_a_file_does_not_grant_its_directory_or_write_access() -> Result<()> {
     assert!(storage.write(b.to_str().unwrap(), b"no", || true).is_err());
     Ok(())
 }
+
+#[test]
+fn async_example_debounces_cancels_and_restarts() -> Result<()> {
+    let source = include_str!("../../../../examples/async.luau");
+    let mut rt = app(source, &Settings::default())?;
+    for _ in 0..3 {
+        rt.dispatch("go", Event::Press)?;
+    }
+    // Only the final click may start a pair of reads.
+    assert_eq!(rt.resources().timers, 1);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while rt.frame().find("go").unwrap().text != "取消" {
+        rt.poll()?;
+        assert!(Instant::now() < deadline, "timed out starting reads");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(rt.resources().timers, 2);
+    rt.dispatch("go", Event::Press)?;
+    drain(&mut rt)?;
+    assert_eq!(rt.frame().find("phase").unwrap().text, "已取消加载");
+    assert_eq!(rt.frame().find("go").unwrap().text, "并行加载");
+    rt.dispatch("go", Event::Press)?;
+    drain(&mut rt)?;
+    assert_eq!(rt.frame().find("phase").unwrap().text, "订单、库存已就绪");
+    assert_eq!(rt.resources().timers, 0);
+    Ok(())
+}

@@ -22,6 +22,7 @@ return function(scope: any, host: any, co: any)
     end
     local function detach(job: Record)
         job.remove()
+        if job.leaveGroup then (job.leaveGroup :: Fn)(); job.leaveGroup=nil end
         if job.beforeRelease then (job.beforeRelease :: Fn)();job.beforeRelease=nil end
         if job.parent then job.parent.children[job] = nil; job.parent = nil end
         if job.unsubscribe then (job.unsubscribe :: Fn)(); job.unsubscribe = nil end
@@ -68,12 +69,12 @@ return function(scope: any, host: any, co: any)
         job.children = {}
         notify(job)
     end
-    local function subscribe(job: Record, fn: (Record) -> ()): Fn
+    local function subscribe(job: Record, waiter: Record, fn: (Record) -> ()): Fn
         job.observed = true
         if job.status ~= "pending" then fn(job); return function() end end
-        local entry: any = {done=fn}
+        local entry: any = {done=fn,waiter=waiter}
         table.insert(job.listeners,entry)
-        return function() entry.done=nil end
+        return function() entry.done,entry.waiter=nil,nil end
     end
     local function checkOwner(job: Record)
         assert(job.status ~= "pending" or job.owner == scope.id(),
@@ -90,8 +91,13 @@ return function(scope: any, host: any, co: any)
         for child in pairs(job.children) do cancel(child, message) end
         -- A cancelled wait should be catchable. Never resume suspended code in
         -- an event that might yet roll back its cancellation.
-        if #job.listeners>0 then
-            scope.start(function() host.after(key(),1,function() notify(job) end) end)
+        -- A parent cancelling its own sleep cannot consume that result. Only
+        -- schedule a wake for observers that can actually resume after commit.
+        for _,entry in ipairs(job.listeners :: {Record}) do
+            if entry.done and entry.waiter.status=="pending" then
+                scope.start(function() host.after(key(),1,function() notify(job) end) end)
+                break
+            end
         end
         return true
     end
@@ -140,7 +146,7 @@ return function(scope: any, host: any, co: any)
             finish(job,true,table.pack(table.unpack(outcome,2,outcome.n)))
         else
             job.waiting=outcome[2]
-            job.unsubscribe=subscribe(job.waiting,function() step(job) end)
+            job.unsubscribe=subscribe(job.waiting,job,function() step(job) end)
         end
     end
     local function async(fn: (...any)->...any, ...: any): any
@@ -216,7 +222,7 @@ return function(scope: any, host: any, co: any)
         for _,input in ipairs(inputs) do input.observed=true end
         for i,input in ipairs(inputs) do
             if job.status ~= "pending" then break end
-            local remove = subscribe(input,function(result)
+            local remove = subscribe(input,job,function(result)
                 if job.status ~= "pending" then return end
                 if result.status~="fulfilled" or race then
                     stopOthers()
@@ -250,14 +256,15 @@ return function(scope: any, host: any, co: any)
             run=function(_: any,fn: ()->...any)
                 assert(not closed and id==scope.id(),"task scope closed or owner changed")
                 local child=async(fn)
-                children[child]=true
                 local entry=record(child)
-                local observed=entry.observed
-                subscribe(entry,function() children[child]=nil end)
-                entry.observed=observed
+                if entry.status=="pending" then
+                    children[child]=true
+                    entry.leaveGroup=function() children[child]=nil end
+                end
                 return child
             end,
             cancel=function()
+                if closed then return end
                 closed=true
                 scope.stage(nil,function() closed=false end)
                 for h in pairs(children) do tasks.cancel(h) end

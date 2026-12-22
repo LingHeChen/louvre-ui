@@ -72,7 +72,7 @@ local host = {
 }
 
 local tasks, async, await, checkErrors = makeTasks(scope, host, bridge.threads)
-local timers = makeTimers(tasks, async, await, bridge.monotonic)
+local timers = makeTimers(tasks, async, await, bridge.monotonic, scope.stage)
 local events = makeEvents(scope)
 local function control(kind: string)
     return function(props: Node?): Node
