@@ -216,16 +216,7 @@ impl Project {
 
     pub fn check(&self, root: &Path, types: bool) -> Result<()> {
         self.app.check_syntax()?;
-        if types && self.single {
-            // Do not write aliases or SDK files next to standalone scripts.
-            let dir = tempfile::tempdir()?;
-            sdk(dir.path())?;
-            create(
-                &dir.path().join(self.app.entry()),
-                &self.app.files()[self.app.entry()],
-            )?;
-            analyze(dir.path(), &self.app)?;
-        } else if types {
+        if types {
             analyze(root, &self.app)?;
         }
         for id in self.plugins.order() {
@@ -250,9 +241,33 @@ impl Project {
 }
 
 pub(super) fn analyze(root: &Path, bundle: &Bundle) -> Result<()> {
+    // Luau resolves a sibling "notes.luau" before the "notes/" directory.
+    // Analyze standalone files and shadowed default projects in isolation.
+    // A hand-written .luaurc stays in its own folder to retain custom aliases.
+    let standalone = is_script(root);
+    let shadowed = if standalone {
+        false
+    } else {
+        let mut sibling = root.canonicalize()?.into_os_string();
+        sibling.push(".luau");
+        PathBuf::from(sibling).is_file()
+    };
+    let temp;
+    let working = if standalone || (shadowed && generated_config(root)?) {
+        temp = tempfile::tempdir()?;
+        sdk(temp.path())?;
+        for (name, source) in bundle.files() {
+            let dest = temp.path().join(name);
+            fs::create_dir_all(dest.parent().ok_or("missing source directory")?)?;
+            create(&dest, source)?;
+        }
+        temp.path()
+    } else {
+        root
+    };
     let exe = std::env::var_os("LUAU_ANALYZE").unwrap_or_else(|| "luau-analyze".into());
     let status = Command::new(exe)
-        .current_dir(root)
+        .current_dir(working)
         .args(bundle.files().keys().map(|file| Path::new(".").join(file)))
         .status()
         .map_err(|e| {
@@ -299,6 +314,16 @@ const SDK_ALIAS: &str = "./.louvre-ui";
 // Only upgrade the exact default file produced by the previous scaffolder.
 // Custom aliases and other editor settings stay under the user's control.
 const PREVIOUS_SDK_CONFIG: &str = r#"{"aliases":{"sdk":"./.luau-ui"}}"#;
+
+fn generated_config(root: &Path) -> Result<bool> {
+    let path = root.join(".luaurc");
+    if !path.try_exists()? {
+        return Ok(true);
+    }
+    let text = read(&path, 65536)?;
+    Ok(serde_json::from_str::<serde_json::Value>(&text).ok()
+        == Some(serde_json::json!({"aliases":{"sdk": SDK_ALIAS}})))
+}
 
 pub(super) fn sdk(root: &Path) -> Result<()> {
     directory(root)?;

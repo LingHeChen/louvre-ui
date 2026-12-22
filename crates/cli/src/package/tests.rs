@@ -48,6 +48,7 @@ fn malformed_and_mismatched_payloads_are_rejected_before_vm_load() -> Result<()>
     assert!(Payload::read(&mut Cursor::new(&data)).is_err());
     data[len - 24..len - 16].copy_from_slice(&u64::MAX.to_le_bytes());
     assert!(Payload::read(&mut Cursor::new(data)).is_err());
+    assert!(platform::format(Some("native"), Some(Path::new("conflict.dmg"))).is_err());
     app.metadata.name = "A & B".into();
     assert!(validate_name(&app.metadata.name).is_ok());
     for bad in [
@@ -100,6 +101,11 @@ build = "echo DO_NOT_DISTRIBUTE"
     let packed = make(&project.package.assets)?;
     assert_eq!(packed.metadata.version, "1.2.3");
     assert!(!serde_json::to_string(&packed)?.contains("DO_NOT_DISTRIBUTE"));
+    let doc = serde_json::to_value(&packed)?;
+    let text = doc["app"]["src/main.luau"].as_str().unwrap();
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let binary = STANDARD.decode(text)?;
+    assert!(!String::from_utf8_lossy(&binary).contains("PRIVATE_SOURCE_COMMENT"));
     let (app, images) = packed.into_app()?;
     assert_eq!(images.len(), 1);
     assert_eq!(images["assets/picture.svg"], image);

@@ -127,6 +127,15 @@ mod tests {
         let files = Files::collect(&p, &root);
         std::fs::write(root.join("plugins.json"), "{}")?;
         assert!(!files.unchanged());
+        assert!(p.watch_paths(&root).contains(&root.join("louvre.toml")));
+        let file = root.join("standalone.luau");
+        std::fs::write(&file, "return require('ui').Text{'one'}")?;
+        let single = Project::read(&file, true)?;
+        let paths = Files::collect(&single, &file);
+        std::fs::write(root.join("unrelated.luau"), "broken()")?;
+        assert!(paths.unchanged());
+        std::fs::write(&file, "return require('ui').Text{'updated'}")?;
+        assert!(!paths.unchanged());
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/workbench");
         let p = Project::read(&base, true)?;
         for rel in [

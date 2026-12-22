@@ -13,8 +13,19 @@ pub fn format(request: Option<&str>, output: Option<&Path>) -> Result<&'static s
     let inferred = output
         .and_then(Path::extension)
         .and_then(|s| s.to_str())
-        .filter(|s| matches!(*s, "app" | "dmg" | "exe"));
-    match request.or(inferred) {
+        .map(str::to_ascii_lowercase)
+        .filter(|s| matches!(s.as_str(), "app" | "dmg" | "exe"));
+    if let (Some(explicit), Some(ext)) = (request, inferred.as_deref()) {
+        let selected = if explicit == "native" {
+            NATIVE
+        } else {
+            explicit
+        };
+        if selected != ext {
+            return Err(format!("output extension .{ext} conflicts with format {selected}").into());
+        }
+    }
+    match request.or(inferred.as_deref()) {
         None | Some("native") => Ok(NATIVE),
         Some(f) if f == NATIVE => Ok(NATIVE),
         #[cfg(target_os = "macos")]

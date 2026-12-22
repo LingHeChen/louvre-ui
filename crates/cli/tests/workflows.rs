@@ -164,3 +164,23 @@ fn new_single_file_does_not_clobber_existing_content() {
     assert_eq!(fs::read_dir(root).unwrap().count(), 1);
     assert!(ok(root, &["package", "--help"]).contains("--format"));
 }
+
+#[test]
+fn type_check_sibling_project_and_single_file_with_same_stem() {
+    if std::env::var_os("LUAU_ANALYZE").is_none() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    ok(root, &["new", "demo"]);
+    ok(root, &["new", "demo.luau"]);
+    ok(root, &["check", "demo.luau", "--types"]);
+    ok(root, &["check", "demo", "--types"]);
+    ok(&root.join("demo"), &["check", "--types"]);
+    fs::write(
+        root.join("demo/src/bad.luau"),
+        "--!strict\nlocal n:number='not a number'\nreturn n",
+    )
+    .unwrap();
+    run(root, &["check", "demo", "--types"], false);
+}

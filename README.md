@@ -1,43 +1,80 @@
 # Louvre UI
 
-Louvre UI 是一个用 Rust 和 Luau 构建原生桌面应用的框架。用 Luau 编写界面和交互，用 Rust 提供数据、系统能力和后台任务。保存脚本即可预览更新，加载失败时窗口会保留上一版。
+用 Luau 写原生桌面界面，保存脚本后预览变化。Louvre UI 的预编译 CLI 内置 Luau 和 GPUI，运行、调试、打包都无需安装 Rust、Node.js 或 Luau 解释器。需要接入本地引擎时，可以在 Rust 宿主中注册数据、系统能力和后台任务。
 
-当前版本为 `0.1.0`，采用 [MITNC-1.0（MIT + NO CLAUDE）](LICENSE) 许可。桌面后端使用 GPUI，同一个应用也可以通过 Headless 后端做无窗口测试。Luau 随 Rust 构建，运行时无需 Node.js、浏览器或额外安装的解释器。
+[下载 v0.2.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.2.0) · [CLI 手册](docs/CLI.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
 
-## 先体验带插件的写作台
+## 两分钟打开一个窗口
 
-第一次构建需要 Rust stable、Cargo 和本机原生编译工具链。已克隆仓库的读者可以直接在仓库根目录执行最后一行。
+在 GitHub Releases 选择对应的系统和 CPU，解压下载包。macOS 和 Linux 在解压目录运行下面的命令。Windows PowerShell 把 `./louvre-ui` 换成 `.\louvre-ui.exe`。
+
+```sh
+./louvre-ui --version
+./louvre-ui dev examples/hello.luau
+```
+
+点击几次按钮，修改 [hello.luau](examples/hello.luau) 的按钮文案并保存。计数会保留。保存的代码有错时，窗口继续显示上一个有效界面和错误提示。修复后自动恢复。用 ⌘/Ctrl + Shift + I 打开原生检查器。
+
+关闭窗口后，试试打包独立应用。
+
+```sh
+./louvre-ui build examples/hello.luau
+```
+
+成品在 `examples/dist/`。macOS 生成 `hello.app`，Windows 生成 `hello.exe`，Linux 生成 `hello`。程序包含当前平台的运行时与 Luau 字节码，可以单独移动和启动。详细平台要求、签名状态和 DMG 命令见[打包说明](docs/CLI.md#打包与分发)。
+
+## 从单文件到完整项目
+
+把 CLI 所在目录加入 PATH 后，可以在任意目录执行下面的命令。`new` 接受尚未使用的文件名或目录名。
+
+```sh
+louvre-ui new counter.luau
+louvre-ui run counter.luau
+
+louvre-ui new my-app
+cd my-app
+louvre-ui check
+louvre-ui dev
+```
+
+新项目用 `louvre.toml` 配置入口、插件插槽、包名和自定义命令。`louvre-ui scripts` 列出命令，`louvre-ui run build` 执行名为 `build` 的脚本。旧项目可以继续读取 `ui.json`，也可以用 `louvre-ui migrate` 生成 TOML。
+
+```toml
+entry = "src/main.luau"
+
+[package]
+name = "笔记"
+version = "1.0.0"
+identifier = "org.example.notes"
+
+[scripts]
+dev = "louvre-ui dev ."
+prebuild = "louvre-ui check ."
+build = "louvre-ui build ."
+tree = ["louvre-ui", "inspect", "."]
+```
+
+可用 `louvre-ui run tree -- --json` 透传参数。脚本可执行本机命令，请先审阅来自他人的 `[scripts]`。直接运行 `louvre-ui build` 只执行内置打包流程。
+
+## 体验带插件的写作台
+
+```sh
+./louvre-ui dev examples/workbench
+```
+
+编辑左侧正文，右侧统计插件会重新计算字符和段落，再通知进度插件。选择 300 字目标，把[进度插件](examples/workbench/plugins/goal/src/progress.luau)里的 `option(500)` 改成 `option(600)` 并保存。新按钮出现时，正文与 300 字目标仍会保留。示例文稿只保存在当前窗口内。
+
+- [开发工具与热更新](docs/DEVELOPMENT.md) 介绍脚手架、类型提示、检查与调试。
+- [插件开发与管理](docs/PLUGINS.md) 演示安装、授权、停用与卸载。
+- [模块、权限与资源](docs/MODULES.md) 说明 Rust 宿主如何挂载脚本，处理事件、回滚和资源释放。
+
+## 从源码构建和运行 Rust 示例
 
 ```sh
 git clone https://github.com/LingHeChen/louvre-ui.git
 cd louvre-ui
-cargo run --locked -p louvre-cli --features desktop -- dev examples/workbench
-```
-
-编辑左侧正文，右侧的统计插件会重新计算字符和段落，再通知进度插件。试试选择 300 字目标，然后把[进度插件](examples/workbench/plugins/goal/src/progress.luau)里的 `option(500)` 改成 `option(600)` 并保存。新按钮出现时，当前正文与 300 字目标仍然保留。按 ⌘/Ctrl + Shift + I 可以查看组件、插槽、来源行号和实际布局。示例文稿只保存在当前窗口内。
-
-macOS 也可以运行 `scripts/macos-demo.sh --release workbench`，再打开 `target/release/Louvre UI - Workbench.app`。这个本地开发包运行的是 `Contents/Resources/app` 下的副本。修改仓库示例时请使用上面的 `dev` 命令。
-
-- [开发工具与热更新](docs/DEVELOPMENT.md) 介绍项目脚手架、Luau 类型提示、检查命令和调试器。
-- [模块、权限与资源](docs/MODULES.md) 说明 Rust 宿主如何挂载独立脚本，处理事件、回滚和资源释放。
-- [插件开发与管理](docs/PLUGINS.md) 给出可直接执行的安装、授权、停用和卸载流程。
-
-## 用 CLI 新建应用
-
-工具包 `louvre-cli` 生成可执行文件 `louvre-ui`。从仓库根目录执行下面的命令。为新应用选择一个尚未使用的目录。
-
-```sh
 cargo build --locked --release -p louvre-cli --features desktop
-cli="$PWD/target/release/louvre-ui"
-"$cli" --version
-"$cli" new ../my-app
-"$cli" check ../my-app
-"$cli" dev ../my-app
 ```
-
-编辑 `../my-app/src/counter.luau`，修改按钮文字并保存。运行 `"$cli" --help` 可以查看项目检查、插件管理和开发工具命令。
-
-## 其他原生示例
 
 需要 Rust stable、Cargo 和本机 C/C++ 工具链。桌面版还需要 GPUI 对应平台的图形开发环境。实测环境与平台范围见[最新验收记录](docs/VERIFICATION-P3-P5.md)。
 
@@ -62,7 +99,7 @@ macOS 下也可以执行 `scripts/macos-demo.sh --release todo`，双击生成�
 cargo run --locked -p louvre-demos --features desktop -- tools demos/ui/tools
 ```
 
-## 第一份界面
+## 在 Rust 宿主中嵌入界面
 
 ```luau
 local ui = require("ui")
@@ -85,7 +122,7 @@ return ui.Column {
 }
 ```
 
-将上面的代码保存为新应用的 `src/app.luau`。假设新应用与本仓库并排存放，在该应用的 `Cargo.toml` 中加入本地依赖。
+将上面的代码保存为新应用的 `src/app.luau`。假设新应用与本仓库并排存放，在该应用的 `Cargo.toml` 中加入本地依赖。Linux 平台还要在宿主工作区根目录沿用本仓库的 `[patch.crates-io]` 设置，把 `xattr` 的路径设为 `../louvre-ui/compat/xattr`。
 
 ```toml
 [dependencies]
@@ -115,7 +152,7 @@ cargo run --locked -p louvre-ui --example embedded
 | [crates/core](crates/core) | `louvre-ui` | 公开的 Rust 接口、Luau VM、任务调度、不可变快照、输入模型、语义和 Headless |
 | [crates/core/luau](crates/core/luau) | 随 `louvre-ui` 内嵌 | 内嵌 SDK，提供组件、响应式状态、主题、路由与生命周期 |
 | [crates/gpui](crates/gpui) | `louvre-gpui` | GPUI 桌面后端、独立组件视图、缓存、动画、输入法、剪贴板、无障碍适配 |
-| [crates/cli](crates/cli) | `louvre-cli` | 脚手架、类型文件、开发模式、布局检查与本地插件管理 |
+| [crates/cli](crates/cli) | `louvre-cli` | 单文件和项目开发、脚本命令、热更新、布局检查、插件管理与原生打包 |
 | [crates/plugins](crates/plugins) | `louvre-plugins` | 插件清单、宿主授权、扩展点、版本和依赖解析 |
 | [examples/workbench](examples/workbench) | 独立 Luau 应用 | 可独立运行的 Luau 写作台，包含统计和目标插件 |
 | [demos](demos) | `louvre-demos` | 应用脚本、数据、分析任务和验收用例，业务逻辑留在宿主 |

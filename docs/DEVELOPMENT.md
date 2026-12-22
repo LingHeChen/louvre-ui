@@ -1,22 +1,19 @@
 # Louvre UI · 项目、类型提示与调试
 
-从 `louvre-ui` 仓库根目录构建 `louvre-cli`，生成的 `louvre-ui` 命令可以运行不同的本地 Luau 项目。下面的命令使用 POSIX shell。Windows 上可把 `"$cli"` 替换为 `.\target\release\louvre-ui.exe`。
+按 [CLI 手册](CLI.md) 下载对应平台的压缩包，把可执行文件所在目录加入 PATH。也可以在解压目录直接运行 `./louvre-ui`，Windows PowerShell 使用 `.\louvre-ui.exe`。
 
 ```sh
-cargo build --locked --release -p louvre-cli --features desktop
-cli="$PWD/target/release/louvre-ui"
-"$cli" --help
-"$cli" new my-app
-"$cli" check my-app
-"$cli" inspect my-app --json
-"$cli" dev my-app
+louvre-ui new my-app
+louvre-ui check my-app
+louvre-ui inspect my-app --json
+louvre-ui dev my-app
 ```
 
-只需要检查和无窗口测试时，省略 `--features desktop` 即可。`new` 使用新目录，已有目录不会被覆盖。`run` 直接运行应用。`dev` 额外启用源码定位、文件监听和原生检查器。省略项目路径时默认使用当前目录。
+`new` 接受未使用的目录名或单个 `.luau` 文件名。已有文件不会被覆盖。`run` 直接运行应用，`dev` 额外启用源码定位、文件监听和原生检查器。省略项目路径时默认使用当前目录。单文件的调试、检查和打包也使用相同命令。
 
-### 安装到本机
+### 可选的源码安装
 
-也可以从仓库根目录安装桌面版 CLI。将 Cargo 的可执行文件目录加入 PATH 后，就可以在任意目录运行 `louvre-ui`。
+修改框架本身时，在仓库根目录使用 Rust stable、Cargo 和本机原生编译工具链安装桌面 CLI。只需要检查和无窗口测试时可省略 `--features desktop`。
 
 ```sh
 cargo install --locked --path crates/cli --features desktop
@@ -28,13 +25,13 @@ louvre-ui --help
 
 | 文件 | 用途 |
 | --- | --- |
-| `ui.json` | 指定 `entry` 源文件与 `extensions` 扩展点映射 |
+| `louvre.toml` | 指定入口、扩展点、应用元数据、资源和自定义命令 |
 | `src/main.luau` | 返回根控件或 `ui.app`，可以相对导入其他文件 |
 | `src/counter.luau` | 演示具名状态和独立组件 |
 | `.luaurc`、`.louvre-ui/` | 将 `@sdk` 解析到生成的类型定义，供 Luau 编辑器和静态分析器使用 |
 | `plugins.json`、`plugins/` | 可选的宿主授权表与插件代码，详见[插件管理](PLUGINS.md) |
 
-编辑器需要支持 Luau 与 `.luaurc` 别名。启用 `--!strict`，用 `require("@sdk/ui")` 和 `require("@sdk/host")` 获得状态泛型、控件属性、样式、事件和宿主 API 提示。可以用 `"$cli" sdk my-app` 刷新生成的定义。命令会拒绝覆盖手写文件或已有的不同别名配置。运行时始终使用二进制内嵌的 SDK，生成的文件只用于分析。
+编辑器需要支持 Luau 与 `.luaurc` 别名。启用 `--!strict`，用 `require("@sdk/ui")` 和 `require("@sdk/host")` 获得状态泛型、控件属性、样式、事件和宿主 API 提示。可以用 `louvre-ui sdk my-app` 刷新生成的定义。命令会拒绝覆盖手写文件或已有的不同别名配置。运行时始终使用二进制内嵌的 SDK，生成的文件只用于分析。
 
 ```luau
 --!strict
@@ -50,14 +47,14 @@ return ui.Button {
 `check` 会编译源文件，包括启动时未导入的文件。应用目录还会解析已启用插件、挂载首帧、轮询一次并执行清理。独立插件目录只做清单、API 版本和语法检查。`--types` 可额外调用 `luau-analyze`，从 PATH 查找，或用 `LUAU_ANALYZE` 指向可执行文件。分析器与嵌入式 Luau 版本建议保持一致。脚手架验证过 Luau 0.748。
 
 ```sh
-"$cli" check my-app --types
-"$cli" check examples/workbench --types
-"$cli" check examples/workbench/plugins/goal --types
+louvre-ui check my-app --types
+louvre-ui check examples/workbench --types
+louvre-ui check examples/workbench/plugins/goal --types
 ```
 
 ## 已有工程如何更新
 
-现有工程的 `ui.json`、`plugins.json`、`require("@sdk/ui")` 和 `require("@sdk/host")` 沿用原格式。先执行 `"$cli" check my-app`，再执行 `"$cli" sdk my-app` 刷新类型文件。独立插件有自己的 `.luaurc` 时，可在对应目录上单独运行 `sdk`。
+已有 `ui.json` 的工程可以直接使用，也可执行 `louvre-ui migrate my-app` 生成等价的 `louvre.toml`。两者同时存在时优先使用 TOML。`plugins.json`、`require("@sdk/ui")` 和 `require("@sdk/host")` 沿用原格式。先执行 `louvre-ui check my-app`，再执行 `louvre-ui sdk my-app` 刷新类型文件。独立插件有自己的 `.luaurc` 时，可在对应目录上单独运行 `sdk`。
 
 对于旧版脚手架生成且未改动的默认配置，命令会写好 `.louvre-ui/` 下的类型文件，再将 `.luaurc` 的 `aliases.sdk` 指向 `./.louvre-ui`。旧目录保留。若使用自定义路径，命令会保留原配置并提示调整。应用源码、插件授权和窗口标题仍由项目自身维护。
 

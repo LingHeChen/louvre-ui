@@ -193,7 +193,8 @@ pub fn build(args: impl Iterator<Item = OsString>) -> Result<()> {
                 "refusing to replace an unrelated file or directory",
             ));
         }
-        let previous = stage.path().join("previous-build");
+        let previous = stage.path().join(".previous").join(filename);
+        fs::create_dir(stage.path().join(".previous"))?;
         fs::rename(&out, &previous)?;
         if let Err(e) = fs::rename(&staged, &out) {
             if fs::rename(&previous, &out).is_err() {

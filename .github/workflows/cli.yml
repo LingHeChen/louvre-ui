@@ -88,6 +88,8 @@ jobs:
             target/release
       - name: Test headless projects, plugins and core
         run: cargo test --locked
+      - name: Exercise compiled modules and reload transactions
+        run: cargo test --locked --release --target ${{ matrix.target }} -p louvre-cli --features desktop --bin louvre-ui
       - name: Test the CLI without Rust on PATH
         run: |
           cli="target/${{ matrix.target }}/release/louvre-ui"

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Assemble a native CLI download. Ship examples and notices, no project build cache."""
 import argparse
+import json
+import re
 from pathlib import Path
 import platform
 import shutil
@@ -12,6 +14,66 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
+
+
+def third_party():
+    """Group identical license texts from the target's actual Cargo graph."""
+    def command(*args):
+        return subprocess.check_output(args, text=True, encoding="utf-8", cwd=ROOT)
+
+    host = next(line.split()[1] for line in command("rustc", "-vV").splitlines()
+                if line.startswith("host:"))
+    packages = json.loads(command(
+        "cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", host,
+        "--features", "louvre-cli/desktop"))["packages"]
+    tree = command("cargo", "tree", "--locked", "--target", host, "--features", "desktop",
+                   "-p", "louvre-cli", "--prefix", "none", "--edges", "normal,build", "--format", "{p}")
+    selected = {tuple(line.split()[:2]) for line in tree.splitlines()}
+    notices = {}
+    entries = []
+    for pkg in packages:
+        key = (pkg["name"], "v" + pkg["version"])
+        if not pkg["source"] or key not in selected:
+            continue
+        folder = Path(pkg["manifest_path"]).parent
+        files = {p for p in folder.iterdir() if p.is_file() and
+                 p.name.lower().startswith(("license", "licence", "notice", "copying", "copyright"))}
+        if pkg["license_file"]:
+            path = (folder / pkg["license_file"]).resolve()
+            if path.is_file() and folder.resolve() in path.parents:
+                files.add(path)
+        refs = []
+        for path in sorted(files):
+            content = path.read_text(encoding="utf-8", errors="replace").strip()
+            if content:
+                refs.append(str(notices.setdefault(content, len(notices) + 1)))
+        title = " ".join(key)
+        url = pkg["repository"] or f"https://crates.io/crates/{pkg['name']}/{pkg['version']}"
+        entries.append(f"{title} | {pkg['license'] or 'see license file'} | {url} | {', '.join(refs)}")
+    if not entries or not notices:
+        raise SystemExit("No third-party notices found")
+    with_licenses = [f"[{num}]\n{text}" for text, num in notices.items()]
+    return ("Louvre UI CLI / " + host + "\nCrate | License | Source | Texts in package\n\n"
+            + "\n".join(sorted(entries)) + "\n\n" + "\n\n".join(with_licenses) + "\n")
+
+
+def adapt_links(root, version):
+    # Keep the release self-contained for CLI users. Link to the exact tag
+    # when a reference targets a source file outside the binary distribution.
+    for doc in root.rglob("*.md"):
+        def link(match):
+            url = match.group(2)
+            if ":" in url or url.startswith("#"):
+                return match.group()
+            path, marker, fragment = url.partition("#")
+            target = (doc.parent / path).resolve()
+            if target.exists():
+                return match.group()
+            rel = target.relative_to(root.resolve()).as_posix()
+            return f"{match.group(1)}https://github.com/LingHeChen/louvre-ui/blob/v{version}/{rel}{marker}{fragment})"
+
+        data = doc.read_text(encoding="utf-8")
+        doc.write_text(re.sub(r"(\[[^\]]*\]\()([^)]+)\)", link, data), encoding="utf-8")
 
 
 def main():
@@ -41,6 +103,8 @@ def main():
                     dest = root / relative
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(ROOT / relative, dest)
+        (root / "THIRD_PARTY.txt").write_text(third_party(), encoding="utf-8")
+        adapt_links(root, version[1])
         if system == "windows":
             archive = DIST / f"{name}.zip"
             with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -51,7 +115,21 @@ def main():
             archive = DIST / f"{name}.tar.gz"
             with tarfile.open(archive, "w:gz", compresslevel=9) as tar:
                 tar.add(root, arcname=name)
-        print(archive.name, archive.stat().st_size, "bytes")
+        # Check the deliverable, including executable bits, module layout and
+        # script resolution, after extraction to a different filesystem path.
+        clean = Path(tmp) / "fresh download"
+        shutil.unpack_archive(archive, clean)
+        installed = clean / name
+        bin_path = installed / binary.name
+        if bin_path.read_bytes() != binary.read_bytes():
+            raise SystemExit("CLI changed in transit")
+        for path in ("examples/hello.luau", "examples/workbench"):
+            subprocess.run([bin_path, "check", path], cwd=installed, check=True, timeout=60)
+        report = subprocess.check_output([bin_path, "run", "tree", "--project", "examples/workbench",
+                                          "--", "--json"], cwd=installed, timeout=60)
+        if len(json.loads(report)["modules"]) != 3:
+            raise SystemExit("Archive is missing workbench plugins")
+        print(archive.name, archive.stat().st_size, "bytes. Extracted CLI and examples OK.")
 
 
 if __name__ == "__main__":
