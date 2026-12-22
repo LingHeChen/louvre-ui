@@ -71,8 +71,11 @@ jobs:
             target/${{ matrix.target }}/release
             target/release
           key: native-v1-${{ matrix.target }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: native-v1-${{ matrix.target }}-${{ env.RUSTUP_TOOLCHAIN }}-
       - name: Build desktop CLI
-        run: cargo build --release --locked --target ${{ matrix.target }} -p louvre-cli --features desktop
+        run: |
+          find crates compat -type f -exec touch {} +
+          cargo build --release --locked --target ${{ matrix.target }} -p louvre-cli --features desktop
       - name: Save build cache
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -85,5 +88,36 @@ jobs:
             target/release
       - name: Test headless projects, plugins and core
         run: cargo test --locked
-      - name: Check native executable
-        run: target/${{ matrix.target }}/release/louvre-ui check examples/workbench
+      - name: Test the CLI without Rust on PATH
+        run: |
+          cli="target/${{ matrix.target }}/release/louvre-ui"
+          case "$RUNNER_OS" in
+            Windows)
+              cli="$cli.exe"
+              python -B scripts/smoke_cli.py "$cli" --desktop
+              ;;
+            Linux)
+              unset WAYLAND_DISPLAY
+              export XDG_RUNTIME_DIR="$RUNNER_TEMP/louvre-runtime"
+              mkdir -m 700 -p "$XDG_RUNTIME_DIR"
+              export LIBGL_ALWAYS_SOFTWARE=1
+              dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_cli.py "$cli" --desktop
+              ;;
+            macOS)
+              # Hosted Mac VMs do not guarantee hardware Metal or a logged-in GUI.
+              python3 -B scripts/smoke_cli.py "$cli" --dmg
+              ;;
+          esac
+          if [ "$RUNNER_OS" = Windows ]; then
+            python -B scripts/cli_dist.py "$cli"
+          else
+            python3 -B scripts/cli_dist.py "$cli"
+          fi
+      - name: Upload verified CLI
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-${{ matrix.target }}
+          path: dist/louvre-ui-*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

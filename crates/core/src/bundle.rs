@@ -13,6 +13,8 @@ use std::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bundle {
     files: Arc<BTreeMap<String, String>>,
+    #[cfg(feature = "native-package")]
+    compiled: Option<Arc<BTreeMap<String, Vec<u8>>>>,
     entry: String,
     debug: bool,
 }
@@ -45,6 +47,8 @@ impl Bundle {
         }
         Ok(Self {
             files: Arc::new(files),
+            #[cfg(feature = "native-package")]
+            compiled: None,
             entry,
             debug: false,
         })
@@ -74,12 +78,51 @@ impl Bundle {
         })
     }
 
+    /// Source text. Precompiled applications retain the file names only.
     pub fn files(&self) -> &BTreeMap<String, String> {
         &self.files
     }
 
+    /// Compile with the exact Luau toolchain linked into the native runner.
+    #[cfg(feature = "native-package")]
+    pub fn compile_native(&self) -> Result<BTreeMap<String, Vec<u8>>> {
+        if self.compiled.is_some() {
+            return Err(Error::new("bundle already compiled"));
+        }
+        let compiler = mlua::chunk::Compiler::new();
+        self.files
+            .iter()
+            .map(|(name, src)| {
+                let bytes = compiler
+                    .compile(src.trim_start_matches('\u{feff}'))
+                    .map_err(|error| self.diagnostic(format!("{name}: {error}")))?;
+                Ok((name.clone(), bytes))
+            })
+            .collect()
+    }
+
+    /// For the native application's own build output only. Luau bytecode
+    /// requires the same trust as native code. Never accept it from a source
+    /// file, script command, external plugin or downloaded data.
+    #[cfg(feature = "native-package")]
+    #[doc(hidden)]
+    pub fn from_trusted_bytecode(entry: String, code: BTreeMap<String, Vec<u8>>) -> Result<Self> {
+        let mut bundle = Self::new(entry, code.keys().map(|k| (k.clone(), String::new())))?;
+        if code.values().any(|v| v.is_empty() || v[0] == 0)
+            || code.values().map(Vec::len).sum::<usize>() > Self::MAX_BYTES * 8
+        {
+            return Err(Error::new("invalid compiled bundle"));
+        }
+        bundle.compiled = Some(Arc::new(code));
+        Ok(bundle)
+    }
+
     /// Compile every source as text, including files not required at startup.
     pub fn check_syntax(&self) -> Result<()> {
+        #[cfg(feature = "native-package")]
+        if self.compiled.is_some() {
+            return Ok(());
+        }
         let compiler = mlua::chunk::Compiler::new();
         for (path, code) in self.files.iter() {
             compiler
@@ -154,6 +197,8 @@ impl Bundle {
             globals,
             sdk,
             files: self.files.clone(),
+            #[cfg(feature = "native-package")]
+            compiled: self.compiled.clone(),
             cache: lua.create_table()?,
             visiting: RefCell::new(HashSet::new()),
         });
@@ -210,6 +255,8 @@ struct Loader {
     globals: Table,
     sdk: Table,
     files: Arc<BTreeMap<String, String>>,
+    #[cfg(feature = "native-package")]
+    compiled: Option<Arc<BTreeMap<String, Vec<u8>>>>,
     cache: Table,
     visiting: RefCell<HashSet<String>>,
 }
@@ -249,10 +296,18 @@ impl Loader {
             )?;
             env.set_readonly(true);
             env.set_safeenv(false);
-            lua.load(source.trim_start_matches('\u{feff}'))
+            let chunk = lua
+                .load(source.trim_start_matches('\u{feff}'))
+                .set_mode(ChunkMode::Text);
+            #[cfg(feature = "native-package")]
+            let chunk = if let Some(compiled) = &self.compiled {
+                lua.load(&compiled[path][..]).set_mode(ChunkMode::Binary)
+            } else {
+                chunk
+            };
+            chunk
                 .set_environment(env)
                 .set_name(format!("@{path}"))
-                .set_mode(ChunkMode::Text)
                 .eval::<Value>()
         })();
         self.visiting.borrow_mut().remove(path);

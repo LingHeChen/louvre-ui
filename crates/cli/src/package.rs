@@ -1,0 +1,248 @@
+//! Build on the target OS. The running CLI is the version-matched native
+//! runner. Build outputs never need Cargo, a source tree, or an installed CLI.
+use crate::{Project, Result, fail, inspect, project};
+use louvre_gpui::Desktop;
+use payload::Payload;
+use serde::{Deserialize, Serialize};
+use std::{
+    ffi::OsString,
+    fs,
+    io::Cursor,
+    path::{Path, PathBuf},
+};
+
+mod payload;
+mod platform;
+
+pub const LICENSES: &str = concat!(
+    include_str!("../../../LICENSE"),
+    "\n",
+    include_str!("../../../NOTICE.md"),
+    "\n",
+    include_str!("../../../docs/GPUI-APACHE-2.0.txt")
+);
+
+#[derive(Serialize, Deserialize)]
+struct Metadata {
+    name: String,
+    version: String,
+    identifier: String,
+}
+
+#[derive(Default)]
+struct Options {
+    input: Option<PathBuf>,
+    out: Option<PathBuf>,
+    name: Option<String>,
+    format: Option<String>,
+    assets: Vec<String>,
+    force: bool,
+}
+
+fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options> {
+    let mut opts = Options::default();
+    while let Some(arg) = args.next() {
+        let key = arg.to_str().ok_or("expected a UTF-8 argument")?;
+        let mut value = || {
+            args.next()
+                .ok_or_else(|| format!("missing value for {key}"))?
+                .into_string()
+                .map_err(|_| format!("{key} must be UTF-8"))
+        };
+        match key {
+            "-o" | "--out" | "--output" if opts.out.is_none() => opts.out = Some(value()?.into()),
+            "--name" if opts.name.is_none() => opts.name = Some(value()?),
+            "--format" if opts.format.is_none() => opts.format = Some(value()?),
+            "--asset" => opts.assets.push(value()?),
+            "--force" if !opts.force => opts.force = true,
+            s if !s.starts_with('-') && opts.input.is_none() => opts.input = Some(arg.into()),
+            _ => return Err(format!("unexpected build argument: {key}").into()),
+        }
+    }
+    Ok(opts)
+}
+
+fn validate_name(name: &str) -> Result<()> {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "AUX" | "CON" | "NUL" | "PRN")
+        || stem
+            .strip_prefix("COM")
+            .or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|n| matches!(n.parse::<u8>(), Ok(1..=9)));
+    if name.trim() != name
+        || name.is_empty()
+        || name.len() > 160
+        || name.ends_with('.')
+        || name.starts_with('-')
+        || name.chars().any(char::is_control)
+        || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        || reserved
+    {
+        return Err(format!("invalid application name: {name:?}").into());
+    }
+    Ok(())
+}
+
+impl Metadata {
+    fn new(input: &Path, project: &Project, name: Option<String>) -> Result<Self> {
+        let package = &project.package;
+        let name = match name.or_else(|| package.name.clone()) {
+            Some(name) => name,
+            None => {
+                let resolved = input.canonicalize()?;
+                let stem = if project::is_script(input) {
+                    resolved.file_stem()
+                } else {
+                    resolved.file_name()
+                };
+                stem.and_then(|s| s.to_str())
+                    .ok_or("supply --name for this input")?
+                    .to_owned()
+            }
+        };
+        validate_name(&name)?;
+        let version = package.version.clone().unwrap_or_else(|| "0.1.0".into());
+        louvre_plugins::Version::parse(&version)?;
+        let identifier = package.identifier.clone().unwrap_or_else(|| {
+            use sha2::{Digest, Sha256};
+            let hash = format!("{:x}", Sha256::digest(name.as_bytes()));
+            format!("local.louvre.app-{}", &hash[..16])
+        });
+        if identifier.len() > 255
+            || identifier.split('.').any(|part| {
+                part.is_empty() || !part.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            })
+        {
+            return Err(
+                "invalid package.identifier, use reverse DNS form such as org.example.demo".into(),
+            );
+        }
+        Ok(Self {
+            name,
+            version,
+            identifier,
+        })
+    }
+}
+
+pub fn build(args: impl Iterator<Item = OsString>) -> Result<()> {
+    let opts = parse(args)?;
+    let input = std::path::absolute(opts.input.unwrap_or_else(|| ".".into()))?;
+    let base = if project::is_script(&input) {
+        input.parent().ok_or("missing script directory")?
+    } else {
+        &input
+    };
+    let mut project = Project::read(&input, false)?;
+    project.check(&input, false)?;
+    let info = Metadata::new(&input, &project, opts.name)?;
+    let mut assets = std::mem::take(&mut project.package.assets);
+    assets.extend(opts.assets);
+    let format = platform::format(opts.format.as_deref(), opts.out.as_deref())?;
+    let suffix = if format == "bin" {
+        String::new()
+    } else {
+        format!(".{format}")
+    };
+    let out = opts
+        .out
+        .unwrap_or_else(|| base.join("dist").join(format!("{}{suffix}", info.name)));
+    let out = std::path::absolute(out)?;
+    let filename = out
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("expected an output file name")?;
+    if !filename.to_ascii_lowercase().ends_with(&suffix) {
+        return Err(format!("expected a {suffix} output path").into());
+    }
+    validate_name(&filename[..filename.len() - suffix.len()])?;
+    let dir = out.parent().ok_or("missing output directory")?;
+    if out.symlink_metadata().is_ok() && !opts.force {
+        return Err(fail(
+            &out,
+            "already exists, use --force to replace this build",
+        ));
+    }
+
+    let payload = Payload::build(&project, info, base, &assets)?;
+    let bytes = payload.encode()?;
+    // Round trip the bytecode and the resolved grant plan before publishing.
+    let loaded = Payload::read(&mut Cursor::new(&bytes))?.ok_or("invalid build")?;
+    let (mut runtime, images) = loaded.into_app()?;
+    Desktop::new().with_images(images)?;
+    runtime.poll()?;
+    let nodes = runtime.frame().stats.nodes;
+    runtime.unmount()?;
+
+    fs::create_dir_all(dir)?;
+    let stage = tempfile::Builder::new()
+        .prefix(".louvre-")
+        .tempdir_in(dir)?;
+    let staged = stage.path().join(filename);
+    platform::write(&staged, format, &payload.metadata, &bytes)?;
+    if let Ok(attr) = out.symlink_metadata() {
+        if !opts.force || attr.is_symlink() || !platform::replaceable(&out, format)? {
+            return Err(fail(
+                &out,
+                "refusing to replace an unrelated file or directory",
+            ));
+        }
+        let previous = stage.path().join("previous-build");
+        fs::rename(&out, &previous)?;
+        if let Err(e) = fs::rename(&staged, &out) {
+            if fs::rename(&previous, &out).is_err() {
+                let backup = stage.keep();
+                return Err(fail(
+                    &out,
+                    format!("{e}; previous build kept in {}", backup.display()),
+                ));
+            }
+            return Err(e.into());
+        }
+    } else {
+        fs::rename(&staged, &out)?;
+    }
+    println!(
+        "Built {} · {nodes} nodes · {} plugins · {} images",
+        out.display(),
+        project.plugins.order().len(),
+        assets.len()
+    );
+    Ok(())
+}
+
+/// Only the running application can use its own compiled data. There is
+/// deliberately no CLI option for reading an arbitrary bytecode file.
+pub fn launch() -> Result<bool> {
+    let Some(payload) = platform::embedded()? else {
+        return Ok(false);
+    };
+    let command = std::env::args_os().nth(1).unwrap_or_default();
+    if command == "--louvre-licenses" {
+        println!("{LICENSES}");
+        return Ok(true);
+    }
+    let (mut runtime, images) = payload.into_app()?;
+    let count = images.len();
+    let desktop = Desktop::new().with_images(images)?;
+    if command == "--louvre-check" || command == "--louvre-inspect" {
+        runtime.poll()?;
+        if command == "--louvre-inspect" {
+            inspect::inspect(&runtime, true);
+        } else {
+            println!(
+                "OK · {} nodes · {} modules · {count} images",
+                runtime.frame().stats.nodes,
+                runtime.modules().count()
+            );
+        }
+        runtime.unmount()?;
+    } else {
+        desktop.run(runtime)?;
+    }
+    Ok(true)
+}

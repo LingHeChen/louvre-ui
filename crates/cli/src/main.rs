@@ -2,6 +2,8 @@
 mod catalog;
 mod inspect;
 mod manifest;
+#[cfg(feature = "desktop")]
+mod package;
 mod project;
 mod scripts;
 #[cfg(feature = "desktop")]
@@ -31,6 +33,13 @@ Usage
   louvre-ui run [PATH]                               Run a .luau file or desktop project
   louvre-ui dev [PATH]                               Watch and reload (Cmd/Ctrl+Shift+I to inspect)
 
+Native applications
+  louvre-ui build [PATH] [-o OUTPUT]                 Create an independent desktop application
+  louvre-ui package [PATH] [--format FORMAT]         Same as build. Defaults to the native format
+    --format app|dmg (macOS), exe (Windows), bin (Linux)
+    --name NAME   --asset PATH (repeatable)   --force
+  louvre-ui licenses                                Print native runtime licenses
+
 Project commands
   louvre-ui scripts [DIRECTORY]                      List the [scripts] table
   louvre-ui run NAME [--project DIR] [-- ARGS...]    Run a named script (paths win)
@@ -47,6 +56,10 @@ Options
   -V, --version  Print version";
 
 fn run() -> Result<ExitCode> {
+    #[cfg(feature = "desktop")]
+    if package::launch()? {
+        return Ok(ExitCode::SUCCESS);
+    }
     let mut args = std::env::args_os().skip(1);
     let command = args.next().unwrap_or_default();
     let command = command.to_str().ok_or("expected UTF-8 command")?;
@@ -68,6 +81,21 @@ fn run() -> Result<ExitCode> {
     if matches!(command, "--version" | "-V") {
         println!("{} {}", env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"));
         return Ok(ExitCode::SUCCESS);
+    }
+    if matches!(command, "package" | "build" | "licenses") {
+        #[cfg(feature = "desktop")]
+        {
+            if command == "licenses" {
+                println!("{}", package::LICENSES);
+            } else {
+                package::build(args)?;
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
+        #[cfg(not(feature = "desktop"))]
+        return Err(
+            "install the prebuilt desktop CLI, or build louvre-cli with --features desktop".into(),
+        );
     }
     if command == "plugin" {
         catalog::run(args)?;
@@ -148,7 +176,7 @@ fn run() -> Result<ExitCode> {
         #[cfg(not(feature = "desktop"))]
         "dev" | "run" => {
             return Err(
-                "desktop support requires cargo build --locked -p louvre-cli --features desktop"
+                "install the prebuilt desktop CLI, or build louvre-cli with --features desktop"
                     .into(),
             );
         }
