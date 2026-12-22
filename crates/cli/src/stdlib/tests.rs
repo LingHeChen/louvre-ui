@@ -278,3 +278,48 @@ fn async_example_debounces_cancels_and_restarts() -> Result<()> {
     assert_eq!(rt.resources().timers, 0);
     Ok(())
 }
+
+#[test]
+fn failed_language_change_keeps_the_previous_fallback() -> Result<()> {
+    let mut rt = app(
+        r#"
+        local ui,i=require("ui"),require("i18n")
+        i.add("zh",{title="标题"})
+        i.add("en",{title="Title"})
+        i.setLocale("es-ES")
+        return ui.Column{
+            ui.Text{id="title",text=ui.binding(function()return i.t("title") end)},
+            ui.Button{id="abort",onClick=function()
+                i.setFallback("zh")
+                error("abort")
+            end},
+            ui.Button{id="fr",onClick=function() i.setLocale("fr-FR") end},
+            ui.Button{id="change",onClick=function() i.setFallback("zh") end}
+        }"#,
+        &Settings::default(),
+    )?;
+    assert_eq!(rt.frame().find("title").unwrap().text, "Title");
+    assert!(rt.dispatch("abort", Event::Press).is_err());
+    rt.dispatch("fr", Event::Press)?;
+    assert_eq!(rt.frame().find("title").unwrap().text, "Title");
+    rt.dispatch("change", Event::Press)?;
+    assert_eq!(rt.frame().find("title").unwrap().text, "标题");
+    Ok(())
+}
+
+#[test]
+fn walking_to_a_path_root_stays_there() -> Result<()> {
+    app(
+        r#"
+        local path=require("path")
+        local root=if require("env").platform=="windows" then "C:\\" else "/"
+        local dir=path.dirname(path.join(root,"文档"))
+        assert(dir==root and path.dirname(dir)==root)
+        assert(path.dirname("note.txt")==".")
+        assert(path.normalize(path.join(root,"..",".."))==root)
+        return require("ui").Text{"ok"}
+        "#,
+        &Settings::default(),
+    )?;
+    Ok(())
+}

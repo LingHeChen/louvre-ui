@@ -27,6 +27,7 @@ fn path_op(arg: Value) -> Result<Value> {
         "dirname" => path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
+            .or_else(|| path.has_root().then_some(path))
             .unwrap_or_else(|| Path::new("."))
             .to_string_lossy()
             .into_owned(),
