@@ -17,12 +17,18 @@ const MAX: usize = 8 * 1024 * 1024;
 
 struct Root {
     absolute: PathBuf,
-    dir: Dir,
+    dir: Arc<Dir>,
     writable: bool,
+}
+struct Selection {
+    dir: Arc<Dir>,
+    directory: bool,
+    save: bool,
 }
 pub struct Storage {
     pub data: PathBuf,
     roots: Vec<Root>,
+    selected: Mutex<BTreeMap<PathBuf, Selection>>,
     dirs: BTreeMap<String, PathBuf>,
     settings: Dir,
     lock: Mutex<()>,
@@ -99,7 +105,7 @@ impl Storage {
             dirs.insert(name.to_owned(), path.clone());
             roots.push(Root {
                 absolute: path,
-                dir: rootdir.open_dir(folder)?,
+                dir: Arc::new(rootdir.open_dir(folder)?),
                 writable: true,
             });
         }
@@ -134,7 +140,7 @@ impl Storage {
             if let Some(dir) = dirs.get(key).filter(|d| d.is_dir()) {
                 roots.push(Root {
                     absolute: dir.clone(),
-                    dir: root_handle(dir)?,
+                    dir: Arc::new(root_handle(dir)?),
                     writable: config.permissions.write.contains(key),
                 });
             }
@@ -147,9 +153,60 @@ impl Storage {
             settings,
             lock: Mutex::new(()),
             _preview: preview,
+            selected: Mutex::default(),
         })
     }
-    fn resolve(&self, path: &str, write: bool) -> Result<(&Dir, PathBuf)> {
+    // Only the result of a native picker can add a selection. Holding a
+    // directory handle never implies permission for a selected file's siblings.
+    #[cfg(any(feature = "desktop", test))]
+    pub fn grant(&self, path: &Path, save: bool) -> Result<()> {
+        if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
+            return Err("invalid file dialog result".into());
+        }
+        let directory = !save && path.is_dir();
+        let root = if directory {
+            path
+        } else {
+            path.parent().ok_or("no parent for selected file")?
+        };
+        let dir = Arc::new(root_handle(root)?);
+        if !directory {
+            let name = Path::new(path.file_name().ok_or("missing file name")?);
+            if name.to_string_lossy().contains(':') || (!regular(&dir, name)? && !save) {
+                return Err("invalid file selection".into());
+            }
+        }
+        let mut selected = self.selected.lock().map_err(|_| "picker unavailable")?;
+        if selected.len() >= 512 && !selected.contains_key(path) {
+            return Err("too many selected paths".into());
+        }
+        let save = save || selected.get(path).is_some_and(|s| s.save);
+        selected.insert(
+            path.into(),
+            Selection {
+                dir,
+                directory,
+                save,
+            },
+        );
+        Ok(())
+    }
+    #[cfg(any(feature = "desktop", test))]
+    pub fn shell_path(&self, path: &str) -> Result<PathBuf> {
+        let (dir, rel) = self.resolve(path, false)?;
+        let raw = Path::new(path);
+        let absolute = if raw.is_absolute() {
+            raw.to_owned()
+        } else {
+            self.data.join(raw)
+        };
+        let meta = dir.symlink_metadata(rel)?;
+        if !meta.is_file() && !meta.is_dir() {
+            return Err("cannot open a link or special file".into());
+        }
+        Ok(absolute)
+    }
+    fn resolve(&self, path: &str, write: bool) -> Result<(Arc<Dir>, PathBuf)> {
         let raw = Path::new(path);
         if path.is_empty()
             || path.contains('\0')
@@ -162,6 +219,33 @@ impl Storage {
         } else {
             self.data.join(raw)
         };
+        {
+            let selected = self.selected.lock().map_err(|_| "picker unavailable")?;
+            if let Some(item) = selected.get(&absolute)
+                && !item.directory
+                && (!write || item.save)
+            {
+                let file = absolute.file_name().ok_or("missing file name")?;
+                return Ok((item.dir.clone(), PathBuf::from(file)));
+            }
+            if !write {
+                for (path, item) in selected.iter().filter(|(_, s)| s.directory) {
+                    if let Ok(rel) = absolute.strip_prefix(path)
+                        && !rel.to_string_lossy().contains(':')
+                        && rel
+                            .components()
+                            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+                    {
+                        let rel = if rel.as_os_str().is_empty() {
+                            PathBuf::from(".")
+                        } else {
+                            rel.into()
+                        };
+                        return Ok((item.dir.clone(), rel));
+                    }
+                }
+            }
+        }
         for root in &self.roots {
             if let Ok(rel) = absolute.strip_prefix(&root.absolute) {
                 if write && !root.writable {
@@ -175,7 +259,7 @@ impl Storage {
                     return Err("invalid relative path".into());
                 }
                 return Ok((
-                    &root.dir,
+                    root.dir.clone(),
                     if rel.as_os_str().is_empty() {
                         PathBuf::from(".")
                     } else {
@@ -188,11 +272,11 @@ impl Storage {
     }
     pub fn read(&self, path: &str) -> Result<Vec<u8>> {
         let (dir, rel) = self.resolve(path, false)?;
-        read_file(dir, &rel)
+        read_file(&dir, &rel)
     }
     pub fn write(&self, path: &str, bytes: &[u8]) -> Result<()> {
         let (dir, rel) = self.resolve(path, true)?;
-        safe_write(dir, &rel, bytes)
+        safe_write(&dir, &rel, bytes)
     }
     fn operation(&self, req: Value) -> Result<Value> {
         let path = string(&req, "path")?;
@@ -244,17 +328,17 @@ impl Storage {
             }
             "mkdir" => dir.create_dir_all(rel)?,
             "remove" => {
-                if !regular(dir, &rel)? {
+                if !regular(&dir, &rel)? {
                     return Ok(false.into());
                 }
                 dir.remove_file(rel)?;
             }
             "rename" => {
                 let (dest, next) = self.resolve(string(&req, "to")?, true)?;
-                if !regular(dir, &rel)? || dest.symlink_metadata(&next).is_ok() {
+                if !regular(&dir, &rel)? || dest.symlink_metadata(&next).is_ok() {
                     return Err("missing source or destination already exists".into());
                 }
-                dir.rename(rel, dest, next)?;
+                dir.rename(rel, &dest, next)?;
             }
             _ => return Err("unknown file operation".into()),
         }

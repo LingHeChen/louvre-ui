@@ -169,6 +169,7 @@ jobs:
               cli="$cli.exe"
               python -B scripts/smoke_cli.py "$cli" --desktop
               python -B scripts/smoke_packages.py "$cli" registry --desktop
+              python -B scripts/smoke_stdlib.py "$cli" --desktop --ci-clipboard --tray --hotkey
               ;;
             Linux)
               unset WAYLAND_DISPLAY
@@ -177,11 +178,13 @@ jobs:
               export LIBGL_ALWAYS_SOFTWARE=1
               dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_cli.py "$cli" --desktop
               dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_packages.py "$cli" registry --desktop
+              dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_stdlib.py "$cli" --desktop --ci-clipboard --hotkey --keys
               ;;
             macOS)
               # Hosted Mac VMs do not guarantee hardware Metal or a logged-in GUI.
               python3 -B scripts/smoke_cli.py "$cli" --dmg
               python3 -B scripts/smoke_packages.py "$cli" registry
+              python3 -B scripts/smoke_stdlib.py "$cli"
               ;;
           esac
           if [ "$RUNNER_OS" = Windows ]; then

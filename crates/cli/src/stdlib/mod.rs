@@ -2,6 +2,7 @@
 //! calls are implemented here and are only granted to the application host.
 mod config;
 mod data;
+mod desktop;
 mod files;
 mod network;
 mod process;
@@ -40,7 +41,16 @@ pub(crate) fn configure(mut host: Host, settings: &Settings, pool: &Pool) -> Res
         "uuid",
         "store",
         "collection",
-        "i18n"
+        "i18n",
+        "desktop",
+        "window",
+        "clipboard",
+        "dialog",
+        "screen",
+        "shell",
+        "notification",
+        "shortcut",
+        "menu"
     );
     let live = pool.data_dir().is_some();
     let env = settings.environment(live);
@@ -51,6 +61,7 @@ pub(crate) fn configure(mut host: Host, settings: &Settings, pool: &Pool) -> Res
     let storage = Arc::new(files::Storage::new(settings, pool.data_dir())?);
     files::install(&mut host, storage.clone())?;
     network::install(&mut host, settings, pool, storage.clone(), live)?;
+    desktop::install(&mut host, settings, pool, storage.clone())?;
     process::install(&mut host, settings, storage, live)?;
     system::install(&mut host)?;
     data::install(&mut host)?;

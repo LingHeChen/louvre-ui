@@ -17,10 +17,13 @@ use std::{
     process::Command,
 };
 
-const SDK: [(&str, &str); 24] = [
+const SDK: [(&str, &str); 33] = [
     ("app.luau", include_str!("../sdk/app.luau")),
     ("base64.luau", include_str!("../sdk/base64.luau")),
+    ("clipboard.luau", include_str!("../sdk/clipboard.luau")),
     ("collection.luau", include_str!("../sdk/collection.luau")),
+    ("desktop.luau", include_str!("../sdk/desktop.luau")),
+    ("dialog.luau", include_str!("../sdk/dialog.luau")),
     ("dirs.luau", include_str!("../sdk/dirs.luau")),
     ("env.luau", include_str!("../sdk/env.luau")),
     ("event.luau", include_str!("../sdk/event.luau")),
@@ -29,9 +32,17 @@ const SDK: [(&str, &str); 24] = [
     ("host.luau", include_str!("../sdk/host.luau")),
     ("i18n.luau", include_str!("../sdk/i18n.luau")),
     ("log.luau", include_str!("../sdk/log.luau")),
+    ("menu.luau", include_str!("../sdk/menu.luau")),
+    (
+        "notification.luau",
+        include_str!("../sdk/notification.luau"),
+    ),
     ("path.luau", include_str!("../sdk/path.luau")),
     ("process.luau", include_str!("../sdk/process.luau")),
     ("router.luau", include_str!("../sdk/router.luau")),
+    ("screen.luau", include_str!("../sdk/screen.luau")),
+    ("shell.luau", include_str!("../sdk/shell.luau")),
+    ("shortcut.luau", include_str!("../sdk/shortcut.luau")),
     ("state.luau", include_str!("../sdk/state.luau")),
     ("store.luau", include_str!("../sdk/store.luau")),
     ("system.luau", include_str!("../sdk/system.luau")),
@@ -42,6 +53,7 @@ const SDK: [(&str, &str); 24] = [
     ("ui.luau", include_str!("../sdk/ui.luau")),
     ("url.luau", include_str!("../sdk/url.luau")),
     ("uuid.luau", include_str!("../sdk/uuid.luau")),
+    ("window.luau", include_str!("../sdk/window.luau")),
 ];
 
 pub(super) fn directory(path: &Path) -> Result<()> {
@@ -374,7 +386,10 @@ pub(super) fn scaffold(root: &Path) -> Result<()> {
         &root.join(manifest::TOML),
         include_str!("../templates/louvre.toml"),
     )?;
-    create(&root.join(".gitignore"), "/dist/\n/.louvre/\n")?;
+    create(
+        &root.join(".gitignore"),
+        "/dist/\n/.louvre/\n.env\n.env.*\n!.env.example\n",
+    )?;
     create(
         &root.join("src/main.luau"),
         include_str!("../templates/main.luau"),

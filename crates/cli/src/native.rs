@@ -268,6 +268,8 @@ impl Client {
 
 #[derive(Clone, Default)]
 pub struct Pool {
+    #[cfg(feature = "desktop")]
+    pub(crate) desktop: Option<louvre_gpui::DesktopHandle>,
     clients: Arc<RwLock<BTreeMap<String, Arc<Client>>>>,
     data: Option<PathBuf>,
 }
@@ -292,6 +294,11 @@ impl Pool {
 
     pub(crate) fn data_dir(&self) -> Option<&Path> {
         self.data.as_deref()
+    }
+    #[cfg(feature = "desktop")]
+    pub fn with_desktop(mut self, handle: louvre_gpui::DesktopHandle) -> Self {
+        self.desktop = Some(handle);
+        self
     }
     #[cfg(feature = "desktop")]
     pub fn persistent(id: &str) -> Result<Self> {

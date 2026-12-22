@@ -232,14 +232,16 @@ pub fn launch() -> Result<bool> {
         }
         return Ok(true);
     }
+    let desktop = Desktop::new();
     let (mut runtime, images) = if command == "--louvre-check" || command == "--louvre-inspect" {
         payload.into_app()?
     } else {
-        let pool = crate::native::Pool::persistent(&payload.metadata.identifier)?;
+        let pool = crate::native::Pool::persistent(&payload.metadata.identifier)?
+            .with_desktop(desktop.handle());
         payload.with_pool(&pool)?
     };
     let count = images.len();
-    let desktop = Desktop::new().with_images(images)?;
+    let desktop = desktop.with_images(images)?;
     if command == "--louvre-check" || command == "--louvre-inspect" {
         runtime.poll()?;
         if command == "--louvre-inspect" {

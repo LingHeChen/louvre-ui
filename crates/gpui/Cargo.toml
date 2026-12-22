@@ -14,6 +14,12 @@ async-channel.workspace = true
 unicode-segmentation.workspace = true
 raw-window-handle = "0.6"
 accesskit = "0.21"
+serde_json.workspace = true
+serde.workspace = true
+base64 = "0.22"
+global-hotkey = "0.8"
+tray-icon = { version = "0.25.1", default-features = false, features = ["ksni"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 accesskit_macos = "0.22"

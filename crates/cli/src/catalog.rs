@@ -167,6 +167,14 @@ pub(super) fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
             if map.len() >= Module::MAX_MODULES {
                 return Err("plugin catalog limit exceeded".into());
             }
+            if grants
+                .iter()
+                .any(|s| s.starts_with("native.") || s.starts_with("std."))
+            {
+                return Err(
+                    "system and native capabilities are reserved for the application".into(),
+                );
+            }
             if !grants.is_subset(&plugin.manifest().permissions) {
                 return Err("only requested permissions may be granted".into());
             }
@@ -197,6 +205,11 @@ pub(super) fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
                 .ok_or_else(|| format!("unknown plugin: {id}"))?;
             let cap = cap.to_str().ok_or(HELP)?;
             if cmd == "grant" {
+                if cap.starts_with("native.") || cap.starts_with("std.") {
+                    return Err(
+                        "system and native capabilities are reserved for the application".into(),
+                    );
+                }
                 let parent = root.join("plugins");
                 directory(&parent)?;
                 if !load(&parent.join(&id))?

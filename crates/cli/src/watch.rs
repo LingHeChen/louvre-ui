@@ -57,7 +57,8 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
             .canonicalize()
             .unwrap_or_else(|_| path.clone())
             .to_string_lossy(),
-    )?;
+    )?
+    .with_desktop(desktop.handle());
     if !dev {
         return Ok(desktop.run(Project::read(&path, false)?.start_with(&pool)?)?);
     }

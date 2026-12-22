@@ -222,3 +222,29 @@ fn explicit_process_grant_and_no_shell_interpolation() -> Result<()> {
     assert_eq!(rt.frame().root.text, "done");
     Ok(())
 }
+
+#[test]
+fn picking_a_file_does_not_grant_its_directory_or_write_access() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let a = dir.join("picked.txt");
+    let b = dir.join("other.txt");
+    fs::write(&a, "one")?;
+    fs::write(&b, "two")?;
+    let storage = files::Storage::new(&Settings::default(), None)?;
+    storage.grant(&a, false)?;
+    let path = a.to_str().unwrap();
+    assert_eq!(storage.read(path)?, b"one");
+    assert_eq!(storage.shell_path(path)?, a);
+    assert!(storage.write(path, b"denied").is_err());
+    assert!(storage.read(b.to_str().unwrap()).is_err());
+    assert!(storage.shell_path(b.to_str().unwrap()).is_err());
+    let dest = dir.join("saved.txt");
+    storage.grant(&dest, true)?;
+    storage.write(dest.to_str().unwrap(), b"ok")?;
+    assert_eq!(fs::read(dest)?, b"ok");
+    storage.grant(&dir, false)?;
+    assert_eq!(storage.read(b.to_str().unwrap())?, b"two");
+    assert!(storage.write(b.to_str().unwrap(), b"no").is_err());
+    Ok(())
+}

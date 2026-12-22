@@ -12,6 +12,7 @@ import tempfile
 
 from smoke_cli import ROOT, WIN, require
 from smoke_packages import verify
+from smoke_stdlib import verify as verify_stdlib
 
 
 def digest(path):
@@ -70,6 +71,7 @@ def main():
         binary = install / ("louvre-ui.exe" if WIN else "louvre-ui")
         verify(binary, registry, args.desktop, install / "examples/package-lab",
                None if args.local else base + "registry.toml")
+        verify_stdlib(binary, desktop=args.desktop)
 
 
 if __name__ == "__main__":

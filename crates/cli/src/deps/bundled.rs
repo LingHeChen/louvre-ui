@@ -15,13 +15,20 @@ pub(crate) fn worker(name: &str) -> Result<&'static [u8]> {
 }
 
 pub(crate) fn is_service(name: &str) -> bool {
-    matches!(name, "http" | "ws" | "tcp" | "udp" | "sse")
+    matches!(name, "http" | "ws" | "tcp" | "udp" | "sse" | "tray")
 }
 
 pub fn package(name: &str) -> Result<Archive> {
     const LICENSE: &str = include_str!("../../../../LICENSE");
     let (version, source, license, types, methods): (&str, &str, &str, Option<&str>, &[&str]) =
         match name {
+            "tray" => (
+                "1.0.0",
+                include_str!("../../../../extensions/tray/index.luau"),
+                LICENSE,
+                Some(include_str!("../../../../extensions/tray/types.luau")),
+                &["create", "remove"],
+            ),
             "http" => (
                 "1.0.0",
                 include_str!("../../../../extensions/http/index.luau"),

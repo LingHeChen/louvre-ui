@@ -2,6 +2,8 @@
 mod accessibility;
 mod animation;
 mod controls;
+mod desktop;
+pub use desktop::{DesktopCall, DesktopLease};
 mod images;
 mod input;
 mod inspector;
@@ -38,12 +40,19 @@ enum Request {
     Update(Update),
     Accessible(accesskit::ActionRequest),
     Activate,
+    Quit,
+    Service(Box<DesktopCall>),
+    Release(String),
+    Signal(serde_json::Value),
 }
 
 /// A host may replace an open window's application without re-entering GPUI.
 #[derive(Clone)]
-pub struct DesktopHandle(async_channel::Sender<Request>);
+pub struct DesktopHandle(async_channel::Sender<Request>, String);
 impl DesktopHandle {
+    pub fn window_id(&self) -> &str {
+        &self.1
+    }
     pub fn reload(&self, source: impl Into<String>) -> Result<()> {
         let source = source.into();
         self.update(move |runtime| runtime.reload(&source))
@@ -66,6 +75,9 @@ impl DesktopHandle {
 }
 
 pub struct Desktop {
+    id: String,
+    windows: desktop::Windows,
+    title: Option<String>,
     images: images::Images,
     inspector: bool,
     sender: async_channel::Sender<Request>,
@@ -80,6 +92,9 @@ impl Desktop {
     pub fn new() -> Self {
         let (sender, receiver) = async_channel::bounded(64);
         Self {
+            id: "main".into(),
+            windows: Default::default(),
+            title: None,
             sender,
             receiver,
             inspector: false,
@@ -93,7 +108,7 @@ impl Desktop {
     }
 
     pub fn handle(&self) -> DesktopHandle {
-        DesktopHandle(self.sender.clone())
+        DesktopHandle(self.sender.clone(), self.id.clone())
     }
     pub fn run(self, runtime: Runtime) -> Result<()> {
         let error = Rc::new(RefCell::new(None));
@@ -157,6 +172,12 @@ fn install_keys(cx: &mut App) {
             cx.stop_propagation();
             return;
         }
+        if !root.read(cx).root.read(cx).composing(window, cx)
+            && root.update(cx, |view, cx| view.desktop_key(stroke, cx))
+        {
+            cx.stop_propagation();
+            return;
+        }
         if stroke.key == "tab" && !m.platform && !m.control && !m.alt && !m.function {
             if m.shift {
                 window.focus_prev();
@@ -199,6 +220,7 @@ fn install_keys(cx: &mut App) {
 }
 
 struct View {
+    services: desktop::Services,
     runtime: Runtime,
     root: gpui::Entity<ComponentView>,
     scope: u64,
@@ -247,6 +269,7 @@ impl View {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let services = desktop::Services::new(&desktop, &runtime, window, cx);
         let root = ComponentView::mount(
             cx.weak_entity(),
             runtime.frame().root.clone(),
@@ -289,6 +312,7 @@ impl View {
                                 }
                                 let error = match result {
                                     Ok(warning) => {
+                                        this.services.title = None;
                                         window.set_window_title(&this.runtime.frame().title);
                                         warning
                                     }
@@ -296,6 +320,10 @@ impl View {
                                 };
                                 this.refresh(error, cx);
                             }
+                            Request::Quit => cx.quit(),
+                            Request::Service(call) => this.desktop_call(*call, window, cx),
+                            Request::Release(id) => this.desktop_release(&id, cx),
+                            Request::Signal(payload) => this.signal(payload, cx),
                             Request::Activate => cx.notify(),
                             Request::Accessible(request) => this.accessible(request, window, cx),
                         })
@@ -309,6 +337,7 @@ impl View {
         .detach();
         Self {
             root,
+            services,
             runtime,
             scope,
             accessibility,
@@ -355,8 +384,9 @@ impl View {
 impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let frame = self.runtime.frame();
-        if window.window_title() != frame.title {
-            window.set_window_title(&frame.title);
+        let title = self.services.title.as_deref().unwrap_or(&frame.title);
+        if window.window_title() != title {
+            window.set_window_title(title);
         }
         if std::mem::take(&mut self.autofocus) {
             let mut preferred = None;
@@ -383,6 +413,7 @@ impl Render for View {
             .flex_col()
             .relative()
             .bg(rgb(0xf4f6fa))
+            .children(self.menu_bar(window, cx))
             .child(render::Slot::root(self.root.clone()))
             .child(
                 canvas(
@@ -401,6 +432,7 @@ impl Render for View {
                 .absolute()
                 .size_full(),
             )
+            .children(self.popup(window, cx))
             .when_some(
                 self.inspector.as_ref().filter(|i| i.open),
                 |el, inspector| el.child(inspector.render(self, window, cx)),

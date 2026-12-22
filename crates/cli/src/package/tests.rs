@@ -128,3 +128,52 @@ build = "echo DO_NOT_DISTRIBUTE"
     }
     Ok(())
 }
+
+#[test]
+fn compiled_app_embeds_only_explicit_production_env_and_uses_packaged_mode() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    fs::create_dir(dir.join("src"))?;
+    fs::write(
+        dir.join("louvre.toml"),
+        r#"
+[package]
+name="Env example"
+version="1.2.3"
+identifier="org.example.env"
+[env]
+public=["API"]
+[env.defaults]
+KEY="DEFAULT_SECRET"
+"#,
+    )?;
+    fs::write(dir.join(".env"), "API=dev\nKEY=ENV_SECRET\n")?;
+    fs::write(dir.join(".env.local"), "API=LOCAL_SECRET\n")?;
+    fs::write(
+        dir.join(".env.production"),
+        "API=https://example.org\nKEY=PROD_SECRET\n",
+    )?;
+    fs::write(
+        dir.join("src/main.luau"),
+        r#"
+    local env=require("env")
+    if env.isPackaged then
+        assert(env.mode=="production" and not env.isDev and not env.has("KEY"))
+        assert(require("app").version=="1.2.3")
+    end
+    return require("ui").Text{env.get("API")}"#,
+    )?;
+    let project = Project::read(dir, false)?;
+    let app = project.start()?;
+    assert_eq!(app.frame().root.text, "LOCAL_SECRET");
+    let payload = Payload::build(&project, Metadata::new(dir, &project, None)?, dir, &[])?;
+    let serialized = serde_json::to_string(&payload)?;
+    assert!(!serialized.contains("_SECRET"));
+    assert!(!serialized.contains(".env.local"));
+    let encoded = payload.encode()?;
+    let (runtime, _) = Payload::read(&mut std::io::Cursor::new(encoded))?
+        .unwrap()
+        .into_app()?;
+    assert_eq!(runtime.frame().root.text, "https://example.org");
+    Ok(())
+}

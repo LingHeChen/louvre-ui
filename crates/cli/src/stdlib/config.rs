@@ -144,7 +144,10 @@ impl Settings {
             ..Self::default()
         };
         let Some(m) = manifest else { return Ok(out) };
-        let env = &m.env;
+        out.permissions = m.permissions.clone();
+        // Existing apps may keep unrelated credentials in .env. Only app
+        // manifests with an explicit [env] table opt into these files.
+        let Some(env) = &m.env else { return Ok(out) };
         if !env
             .allow
             .iter()
@@ -154,7 +157,6 @@ impl Settings {
         {
             return Err("invalid key in [env]".into());
         }
-        out.permissions = m.permissions.clone();
         out.values = env.defaults.clone();
         if packaged {
             for name in [".env", ".env.production"] {

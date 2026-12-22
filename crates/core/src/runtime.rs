@@ -51,6 +51,13 @@ impl Runtime {
         Ok(runtime)
     }
 
+    /// The active application's immutable bundle, including its resolved imports.
+    pub fn bundle(&self) -> &Bundle {
+        &self.primary.session.vm.bundle
+    }
+    pub fn accepts_event(&self, topic: &str) -> bool {
+        self.host.check_event(topic).is_ok()
+    }
     pub fn frame(&self) -> &Frame {
         &self.frame
     }

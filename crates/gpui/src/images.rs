@@ -3,7 +3,7 @@ use super::{Desktop, Error, HashMap, PathBuf, Result};
 use gpui::{Image, ImageFormat, ImageSource};
 use std::{path::Path, sync::Arc};
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Images {
     base: PathBuf,
     data: HashMap<String, Arc<Image>>,
