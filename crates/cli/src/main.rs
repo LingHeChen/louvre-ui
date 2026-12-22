@@ -25,7 +25,7 @@ const HELP: &str = "\
 Louvre UI — Native desktop interfaces with Rust and Luau
 
 Usage
-  louvre-ui new DIRECTORY [--plugin]                  Create a typed project
+  louvre-ui new PATH [--plugin]                       Create a .luau file or a typed project
   louvre-ui migrate [DIRECTORY]                      Create louvre.toml from ui.json
   louvre-ui sdk [DIRECTORY]                          Install or refresh editor types
   louvre-ui check [PATH] [--types]                   Validate a script, project or plugin
@@ -60,7 +60,7 @@ fn run() -> Result<ExitCode> {
     if package::launch()? {
         return Ok(ExitCode::SUCCESS);
     }
-    let mut args = std::env::args_os().skip(1);
+    let mut args = std::env::args_os().skip(1).peekable();
     let command = args.next().unwrap_or_default();
     let command = command.to_str().ok_or("expected UTF-8 command")?;
     #[cfg(all(feature = "desktop", target_os = "macos"))]
@@ -74,7 +74,11 @@ fn run() -> Result<ExitCode> {
             return Ok(ExitCode::SUCCESS);
         }
     }
-    if matches!(command, "" | "-h" | "--help" | "help") {
+    if matches!(command, "" | "-h" | "--help" | "help")
+        || args
+            .peek()
+            .is_some_and(|arg| arg == "-h" || arg == "--help")
+    {
         println!("{HELP}");
         return Ok(ExitCode::SUCCESS);
     }
@@ -101,7 +105,6 @@ fn run() -> Result<ExitCode> {
         catalog::run(args)?;
         return Ok(ExitCode::SUCCESS);
     }
-    let mut args = args.peekable();
     if command == "script" || (command == "run" && args.peek().is_some_and(|s| scripts::is_task(s)))
     {
         return scripts::run(args);
@@ -122,11 +125,15 @@ fn run() -> Result<ExitCode> {
         }
     }
     if command == "new" && path.is_none() {
-        return Err("new needs a fresh directory".into());
+        return Err("new needs a fresh directory or .luau file".into());
     }
     let path = path.unwrap_or_else(|| ".".into());
     match command {
         "new" if flag => catalog::scaffold(&path)?,
+        "new" if project::is_script(&path) => {
+            project::create(&path, include_str!("../../../examples/hello.luau"))?;
+            println!("Created {}. Run louvre-ui dev {:?}", path.display(), path);
+        }
         "new" => {
             project::scaffold(&path)?;
             println!("Created {}. Run louvre-ui dev {:?}", path.display(), path);

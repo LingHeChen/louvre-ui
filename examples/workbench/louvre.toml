@@ -1,0 +1,18 @@
+entry = "src/main.luau"
+
+[package]
+name = "写作台"
+version = "1.0.0"
+identifier = "org.louvre-ui.examples.workbench"
+
+[extensions]
+panel = "panels"
+footer = "readout"
+
+[scripts]
+start = "louvre-ui run ."
+dev = "louvre-ui dev ."
+check = "louvre-ui check ."
+tree = ["louvre-ui", "inspect", "."]
+prebuild = "louvre-ui check ."
+build = "louvre-ui build ."

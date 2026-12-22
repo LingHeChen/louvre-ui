@@ -26,10 +26,11 @@ def require(condition, message):
 
 def call(argv, cwd, env, success=True):
     result = subprocess.run(argv, cwd=cwd, env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, timeout=120)
+                            stderr=subprocess.PIPE, timeout=120)
     output = result.stdout.decode("utf-8", errors="replace")
+    errors = result.stderr.decode("utf-8", errors="replace")
     require((result.returncode == 0) == success,
-            f"{argv} exited {result.returncode}\n{output[-3600:]}")
+            f"{argv} exited {result.returncode}\n{output[-1200:]}\n{errors[-2600:]}")
     return output
 
 
@@ -38,7 +39,8 @@ def isolated(home):
            if not k.upper().startswith(("CARGO", "RUST", "LUAU_", "LOUVRE_", "GH_", "GITHUB_"))}
     # Use only OS tools. Never call a development checkout's CLI or compiler.
     if WIN:
-        env["PATH"] = os.pathsep.join((os.path.join(env["SystemRoot"], "System32"), env["SystemRoot"]))
+        windows = os.environ["SystemRoot"]  # os.environ handles Windows' case-insensitive keys.
+        env["PATH"] = os.pathsep.join((os.path.join(windows, "System32"), windows))
     else:
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
     env["CARGO_HOME"] = str(home / "no-cargo")
@@ -167,6 +169,8 @@ def verify(binary, desktop, dmg):
         workbench = home / "写作台"
         shutil.copytree(WORKBENCH, workbench)
         require("72 nodes" in run("check", workbench), "workbench initial frame")
+        tree = run("run", "tree", "--project", workbench, "--", "--json")
+        require(len(json.loads(tree)["modules"]) == 3, "script failed to inspect workbench")
         projects = ((script, script, "Single"), (project, project / "src/main.luau", "Project"))
         for path, entry, kind in projects:
             title = "Louvre " + kind

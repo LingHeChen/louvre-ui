@@ -13,6 +13,8 @@ use std::{
 
 mod payload;
 mod platform;
+#[cfg(test)]
+mod tests;
 
 pub const LICENSES: &str = concat!(
     include_str!("../../../LICENSE"),

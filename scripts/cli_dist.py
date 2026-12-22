@@ -32,7 +32,7 @@ def main():
         (root / binary.name).chmod(0o755)
         for file in ["README.md", "NOTICE.md", "LICENSE", "Cargo.lock"]:
             shutil.copyfile(ROOT / file, root / file)
-        for folder in ["docs", "examples"]:
+        for folder in ["docs", "examples", "crates/cli/sdk"]:
             # Build only from git's tracked inputs. Local dist/, .env and logs stay out.
             fixed = subprocess.check_output(["git", "ls-files", "-z", "--", folder], cwd=ROOT)
             for raw in fixed.split(b"\0"):

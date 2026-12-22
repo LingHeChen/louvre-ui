@@ -148,3 +148,19 @@ fn shell_arguments_are_not_commands() {
         run(dir, &["run", "make", "--", "%PATH%"], false);
     }
 }
+
+#[test]
+fn new_single_file_does_not_clobber_existing_content() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    ok(root, &["new", "hello.luau"]);
+    assert!(ok(root, &["check", "hello.luau"]).contains("4 nodes"));
+    fs::write(root.join("hello.luau"), "local changes").unwrap();
+    run(root, &["new", "hello.luau"], false);
+    assert_eq!(
+        fs::read_to_string(root.join("hello.luau")).unwrap(),
+        "local changes"
+    );
+    assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+    assert!(ok(root, &["package", "--help"]).contains("--format"));
+}

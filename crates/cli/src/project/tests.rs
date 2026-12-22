@@ -60,7 +60,7 @@ fn hot_reload_reuses_unmodified_contributions_and_recovers_from_a_broken_plugin(
     let source = workbench();
     let temp = tempfile::tempdir()?;
     let root = temp.path();
-    for file in ["ui.json", "plugins.json"] {
+    for file in ["louvre.toml", "plugins.json"] {
         fs::copy(source.join(file), root.join(file))?;
     }
     fs::create_dir(root.join("src"))?;
@@ -142,6 +142,35 @@ fn sdk_upgrades_only_generated_configuration_after_validation() -> Result<()> {
     assert_eq!(settings["aliases"]["sdk"], SDK_ALIAS);
     for (name, contents) in SDK {
         assert_eq!(fs::read_to_string(dest.join(name))?, contents);
+    }
+    Ok(())
+}
+
+#[test]
+fn standalone_and_project_reload_retain_named_state_and_roll_back_errors() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().join("app");
+    scaffold(&dir)?;
+    let single = tmp.path().join("示例.luau");
+    let original = include_str!("../../../../examples/hello.luau");
+    for (root, entry) in [
+        (single.clone(), single),
+        (dir.clone(), dir.join("src/main.luau")),
+    ] {
+        fs::write(&entry, original)?;
+        let mut app = Project::read(&root, true)?.start()?;
+        app.dispatch("increment", Event::Press)?;
+        assert_eq!(app.frame().find("value").unwrap().text, "已点击 1 次");
+        let current = app.frame().root.clone();
+        fs::write(&entry, "return {broken = }")?;
+        assert!(Project::read(&root, true)?.reload(&mut app).is_err());
+        assert!(Rc::ptr_eq(&current, &app.frame().root));
+        fs::write(&entry, original.replace("已点击", "已累计"))?;
+        Project::read(&root, true)?.reload(&mut app)?;
+        assert_eq!(app.frame().find("value").unwrap().text, "已累计 1 次");
+        app.dispatch("increment", Event::Press)?;
+        assert_eq!(app.frame().find("value").unwrap().text, "已累计 2 次");
+        app.unmount()?;
     }
     Ok(())
 }

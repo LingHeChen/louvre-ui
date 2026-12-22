@@ -32,7 +32,7 @@ mv "$out/MacOS/$name.new" "$out/MacOS/$name"
 if [ "$name" = workbench ]; then
     app="$out/Resources/app"
     mkdir -p "$app"
-    cp -R examples/workbench/src examples/workbench/plugins examples/workbench/*.json "$app/"
+    cp -R examples/workbench/src examples/workbench/plugins examples/workbench/louvre.toml examples/workbench/plugins.json "$app/"
     "$base/$binary" sdk "$app"
     "$base/$binary" check "$app" >&2
 fi

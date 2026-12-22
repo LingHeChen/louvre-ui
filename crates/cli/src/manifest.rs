@@ -73,10 +73,7 @@ pub fn load(root: &Path) -> Result<Manifest> {
             Script::Shell(s) if !s.trim().is_empty() && !s.contains('\0') => (),
             Script::Argv(a)
                 if a.first().is_some_and(|s| !s.trim().is_empty())
-                    && !a.iter().any(|s| s.contains('\0')) =>
-            {
-                ()
-            }
+                    && !a.iter().any(|s| s.contains('\0')) => {}
             _ => return Err(format!("empty or invalid command for script {name:?}").into()),
         }
     }
