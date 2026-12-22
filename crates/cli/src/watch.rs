@@ -45,10 +45,17 @@ impl Files {
 }
 
 pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
+    let path = std::path::absolute(path)?;
+    let base = if super::project::is_script(&path) {
+        path.parent().ok_or("script has no parent directory")?
+    } else {
+        path.as_path()
+    };
+    let desktop = Desktop::new().with_image_root(base);
     if !dev {
-        return Ok(Desktop::new().run(Project::read(&path, false)?.start()?)?);
+        return Ok(desktop.run(Project::read(&path, false)?.start()?)?);
     }
-    let desktop = Desktop::new().with_inspector();
+    let desktop = desktop.with_inspector();
     let handle = desktop.handle();
     let location = path.clone();
     let read = move || Project::read(&location, true).map_err(|e| e.to_string());
@@ -65,6 +72,7 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
                 .load(r#"return require("ui").Text{"等待修复后保存…", style={padding=24}}"#)?
         }
     };
+    eprintln!("Watching {} · {}", path.display(), app.frame().title);
     std::thread::Builder::new()
         .name("louvre-watch".into())
         .spawn(move || {
@@ -81,7 +89,11 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
                 if current != sent && current == previous {
                     let next = current.clone();
                     if handle
-                        .update(move |app| next.map_err(Error::new)?.reload(app))
+                        .update(move |app| {
+                            let warning = next.map_err(Error::new)?.reload(app)?;
+                            eprintln!("Reloaded · {}", app.frame().title);
+                            Ok(warning)
+                        })
                         .is_ok()
                     {
                         sent = current.clone();

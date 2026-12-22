@@ -3,13 +3,12 @@ use super::{
     Result,
     catalog::{self, Policy},
     fail,
+    manifest::{self, Package},
 };
 #[cfg(test)]
 mod tests;
 use louvre_plugins::{API_VERSION, Plan, Plugin, Registry};
 use louvre_ui::{Bundle, Host, Runtime};
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
@@ -96,22 +95,33 @@ pub(super) fn sources(project: &Path) -> Result<Vec<(String, String)>> {
     Ok(files)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Config {
-    entry: String,
-    #[serde(default)]
-    extensions: BTreeMap<String, String>,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Project {
-    app: Bundle,
-    plugins: Plan,
+    pub app: Bundle,
+    pub plugins: Plan,
+    pub package: Package,
+    single: bool,
+}
+
+pub(super) fn is_script(path: &Path) -> bool {
+    !path.is_dir() && path.extension().is_some_and(|ext| ext == "luau")
 }
 
 impl Project {
     pub fn read(root: &Path, debug: bool) -> Result<Self> {
+        if is_script(root) {
+            let entry = root
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or("expected a UTF-8 file name")?;
+            let code = read(root, Bundle::MAX_BYTES)?;
+            return Ok(Self {
+                app: Bundle::new(entry, [(entry.to_owned(), code)])?.with_debug(debug),
+                plugins: Registry::new().resolve()?,
+                package: Package::default(),
+                single: true,
+            });
+        }
         Self::candidate(root, debug, &catalog::policy(root)?, None)
     }
 
@@ -121,10 +131,7 @@ impl Project {
         catalog: &Policy,
         addition: Option<&Plugin>,
     ) -> Result<Self> {
-        directory(root)?;
-        let path = root.join("ui.json");
-        let config: Config =
-            serde_json::from_str(&read(&path, 65536)?).map_err(|e| fail(&path, e))?;
+        let config = manifest::load(root)?;
         let app = Bundle::new(config.entry, sources(root)?)?.with_debug(debug);
         let mut registry = Registry::new();
         for (name, slot) in &config.extensions {
@@ -149,6 +156,8 @@ impl Project {
         Ok(Self {
             app,
             plugins: registry.resolve()?,
+            package: config.package,
+            single: false,
         })
     }
 
@@ -173,8 +182,14 @@ impl Project {
 
     #[cfg(feature = "desktop")]
     pub fn watch_paths(&self, root: &Path) -> std::collections::BTreeSet<PathBuf> {
-        let mut paths =
-            std::collections::BTreeSet::from([root.join("ui.json"), root.join("plugins.json")]);
+        if self.single {
+            return std::collections::BTreeSet::from([root.to_path_buf()]);
+        }
+        let mut paths = std::collections::BTreeSet::from([
+            root.join(manifest::TOML),
+            root.join(manifest::LEGACY),
+            root.join("plugins.json"),
+        ]);
         let mut add = |folder: &Path, bundle: &Bundle| {
             for file in bundle.files().keys() {
                 let file = folder.join(file);
@@ -201,7 +216,16 @@ impl Project {
 
     pub fn check(&self, root: &Path, types: bool) -> Result<()> {
         self.app.check_syntax()?;
-        if types {
+        if types && self.single {
+            // Do not write aliases or SDK files next to standalone scripts.
+            let dir = tempfile::tempdir()?;
+            sdk(dir.path())?;
+            create(
+                &dir.path().join(self.app.entry()),
+                &self.app.files()[self.app.entry()],
+            )?;
+            analyze(dir.path(), &self.app)?;
+        } else if types {
             analyze(root, &self.app)?;
         }
         for id in self.plugins.order() {
@@ -229,7 +253,7 @@ pub(super) fn analyze(root: &Path, bundle: &Bundle) -> Result<()> {
     let exe = std::env::var_os("LUAU_ANALYZE").unwrap_or_else(|| "luau-analyze".into());
     let status = Command::new(exe)
         .current_dir(root)
-        .args(bundle.files().keys())
+        .args(bundle.files().keys().map(|file| Path::new(".").join(file)))
         .status()
         .map_err(|e| {
             fail(
@@ -256,9 +280,10 @@ pub(super) fn scaffold(root: &Path) -> Result<()> {
     fs::create_dir(root).map_err(|e| fail(root, e))?;
     fs::create_dir(root.join("src"))?;
     create(
-        &root.join("ui.json"),
-        "{\n  \"entry\": \"src/main.luau\",\n  \"extensions\": {\"panel\":\"panels\", \"footer\":\"footer\"}\n}\n",
+        &root.join(manifest::TOML),
+        include_str!("../templates/louvre.toml"),
     )?;
+    create(&root.join(".gitignore"), "/dist/\n")?;
     create(
         &root.join("src/main.luau"),
         include_str!("../templates/main.luau"),

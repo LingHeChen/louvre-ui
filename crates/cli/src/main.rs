@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 mod catalog;
 mod inspect;
+mod manifest;
 mod project;
+mod scripts;
 #[cfg(feature = "desktop")]
 mod watch;
 
@@ -22,11 +24,17 @@ Louvre UI — Native desktop interfaces with Rust and Luau
 
 Usage
   louvre-ui new DIRECTORY [--plugin]                  Create a typed project
+  louvre-ui migrate [DIRECTORY]                      Create louvre.toml from ui.json
   louvre-ui sdk [DIRECTORY]                          Install or refresh editor types
-  louvre-ui check [DIRECTORY] [--types]              Validate a project or plugin
-  louvre-ui inspect [DIRECTORY] [--json]             Inspect the first headless frame
-  louvre-ui run [DIRECTORY]                          Run a desktop app
-  louvre-ui dev [DIRECTORY]                          Watch and reload (Cmd/Ctrl+Shift+I to inspect)
+  louvre-ui check [PATH] [--types]                   Validate a script, project or plugin
+  louvre-ui inspect [PATH] [--json]                  Inspect the first headless frame
+  louvre-ui run [PATH]                               Run a .luau file or desktop project
+  louvre-ui dev [PATH]                               Watch and reload (Cmd/Ctrl+Shift+I to inspect)
+
+Project commands
+  louvre-ui scripts [DIRECTORY]                      List the [scripts] table
+  louvre-ui run NAME [--project DIR] [-- ARGS...]    Run a named script (paths win)
+  louvre-ui script NAME [--project DIR] [-- ARGS...] Force script lookup
 
 Local plugins
   louvre-ui plugin list [--project DIR]
@@ -38,7 +46,7 @@ Options
   -h, --help     Print this help
   -V, --version  Print version";
 
-fn run() -> Result<()> {
+fn run() -> Result<ExitCode> {
     let mut args = std::env::args_os().skip(1);
     let command = args.next().unwrap_or_default();
     let command = command.to_str().ok_or("expected UTF-8 command")?;
@@ -47,21 +55,28 @@ fn run() -> Result<()> {
         let exe = std::env::current_exe()?;
         if let Some(contents) = exe.parent().and_then(Path::parent)
             && contents.ends_with("Contents")
-            && contents.join("Resources/app/ui.json").is_file()
+            && manifest::exists(&contents.join("Resources/app"))?
         {
-            return watch::open(contents.join("Resources/app"), true);
+            watch::open(contents.join("Resources/app"), true)?;
+            return Ok(ExitCode::SUCCESS);
         }
     }
     if matches!(command, "" | "-h" | "--help" | "help") {
         println!("{HELP}");
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
     if matches!(command, "--version" | "-V") {
         println!("{} {}", env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"));
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
     if command == "plugin" {
-        return catalog::run(args);
+        catalog::run(args)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let mut args = args.peekable();
+    if command == "script" || (command == "run" && args.peek().is_some_and(|s| scripts::is_task(s)))
+    {
+        return scripts::run(args);
     }
     let mut path: Option<PathBuf> = None;
     let mut flag = false;
@@ -89,8 +104,12 @@ fn run() -> Result<()> {
             println!("Created {}. Run louvre-ui dev {:?}", path.display(), path);
         }
         "sdk" => project::sdk(&path)?,
+        "scripts" => scripts::list(&path)?,
+        "migrate" => manifest::migrate(&path)?,
         "check"
-            if !path.join("ui.json").try_exists()? && path.join("plugin.json").try_exists()? =>
+            if path.is_dir()
+                && !manifest::exists(&path)?
+                && path.join("plugin.json").try_exists()? =>
         {
             let plugin = catalog::load(&path)?;
             let api = louvre_plugins::Version::parse(louvre_plugins::API_VERSION)?;
@@ -135,12 +154,12 @@ fn run() -> Result<()> {
         }
         _ => return Err(format!("unknown command: {command}\n{HELP}").into()),
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(status) => status,
         Err(error) => {
             eprintln!("{error}");
             ExitCode::FAILURE

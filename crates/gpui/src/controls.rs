@@ -273,7 +273,7 @@ impl ComponentView {
                 ))
             }
             "Image" => {
-                e = e.child(img(PathBuf::from(&n.src)).size_full());
+                e = e.child(img(self.resources.images.source(&n.src)).size_full());
             }
             "Canvas" => {
                 let nodes = n.children.clone();

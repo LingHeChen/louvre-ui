@@ -1,0 +1,18 @@
+entry = "src/main.luau"
+
+[package]
+version = "0.1.0"
+# name = "My App"
+# identifier = "com.example.myapp"
+# assets = ["assets/logo.png"]
+
+[extensions]
+panel = "panels"
+footer = "footer"
+
+# Run explicitly with louvre-ui run <name>.
+[scripts]
+start = "louvre-ui run ."
+dev = "louvre-ui dev ."
+check = "louvre-ui check ."
+build = "louvre-ui build ."

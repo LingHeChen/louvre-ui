@@ -2,6 +2,7 @@
 mod accessibility;
 mod animation;
 mod controls;
+mod images;
 mod input;
 mod inspector;
 mod label;
@@ -26,6 +27,7 @@ use std::{
 
 #[derive(Default, Clone)]
 struct Resources {
+    images: Rc<images::Images>,
     labels: label::Cache,
     bounds: accessibility::Geometry,
 }
@@ -64,6 +66,7 @@ impl DesktopHandle {
 }
 
 pub struct Desktop {
+    images: images::Images,
     inspector: bool,
     sender: async_channel::Sender<Request>,
     receiver: async_channel::Receiver<Request>,
@@ -80,6 +83,7 @@ impl Desktop {
             sender,
             receiver,
             inspector: false,
+            images: images::Images::default(),
         }
     }
     /// Reserve Cmd/Ctrl+Shift+I for the live tree inspector.
@@ -215,10 +219,14 @@ impl Renderer for Surface<'_, '_> {
     fn present(&mut self, frame: &Frame) -> bool {
         if *self.scope != frame.scope || !ComponentView::matches(self.root, &frame.root, self.cx) {
             *self.scope = frame.scope;
+            let images = self.root.read(self.cx).resources.images.clone();
             *self.root = ComponentView::mount(
                 self.cx.weak_entity(),
                 frame.root.clone(),
-                Resources::default(),
+                Resources {
+                    images,
+                    ..Default::default()
+                },
                 self.cx,
             );
             self.cx.notify();
@@ -242,7 +250,10 @@ impl View {
         let root = ComponentView::mount(
             cx.weak_entity(),
             runtime.frame().root.clone(),
-            Resources::default(),
+            Resources {
+                images: Rc::new(desktop.images),
+                ..Default::default()
+            },
             cx,
         );
         let scope = runtime.frame().scope;
