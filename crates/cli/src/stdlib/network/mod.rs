@@ -115,7 +115,12 @@ impl Network {
         Ok(url)
     }
 
-    async fn run(&self, req: Value) -> Result<Value> {
+    async fn run(
+        &self,
+        req: Value,
+        token: Cancellation,
+        deadline: std::time::Instant,
+    ) -> Result<Value> {
         let service = string(&req, "service")?;
         if !self.live {
             return Err("network unavailable during preview".into());
@@ -124,7 +129,7 @@ impl Network {
             return Err(format!("install with louvre-ui add {service} --native").into());
         }
         match service {
-            "http" => self.http(&req).await,
+            "http" => self.http(&req, token, deadline).await,
             "ws" | "tcp" | "udp" | "sse" => {
                 let id = string(&req, "id")?;
                 let slot = self
@@ -169,10 +174,11 @@ fn start(net: Arc<Network>, req: Value, token: Cancellation, done: Completion) {
             done.finish(Err(error("timeout must be between 1 and 3600000 ms")));
             return;
         }
+        let deadline = std::time::Instant::now() + Duration::from_millis(timeout);
         let result = tokio::select! {
             biased;
             _=token.cancelled()=>Err("network request cancelled".into()),
-            result=tokio::time::timeout(Duration::from_millis(timeout),net.run(req))=>
+            result=tokio::time::timeout_at(deadline.into(),net.run(req, token.clone(), deadline))=>
                 result.unwrap_or_else(|_|Err("network request timed out".into()))
         };
         done.finish(result.map_err(error))

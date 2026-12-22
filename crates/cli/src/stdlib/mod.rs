@@ -16,6 +16,15 @@ use louvre_ui::{Error, Host};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+// mlua serializes JSON null as a truthy sentinel. Omit absent fields from
+// typed SDK records, leaving JSON bodies, arrays and stored data untouched.
+fn record(mut value: Value) -> Value {
+    if let Some(fields) = value.as_object_mut() {
+        fields.retain(|_, value| !value.is_null());
+    }
+    value
+}
+
 fn error(e: impl std::fmt::Display) -> Error {
     Error::new(e.to_string())
 }

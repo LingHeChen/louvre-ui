@@ -31,11 +31,11 @@ fn url_op(data: Value) -> Result<Value> {
             let params = object
                 .query_pairs()
                 .collect::<std::collections::BTreeMap<_, _>>();
-            Ok(
+            Ok(super::record(
                 json!({"scheme":object.scheme(),"host":object.host_str(),"port":object.port_or_known_default(),
                 "origin":object.origin().ascii_serialization(),"path":object.path(),"query":object.query(),
                 "params":params,"fragment":object.fragment(),"href":object.as_str()}),
-            )
+            ))
         }
         _ => Err("unknown URL operation".into()),
     }

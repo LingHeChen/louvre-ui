@@ -111,9 +111,9 @@ fn battery() -> Result<Value> {
     let mut list = Vec::new();
     for item in manager.batteries()? {
         let b = item?;
-        list.push(serde_json::json!({"state":b.state().to_string(),"percent":b.state_of_charge().value*100.,
+        list.push(super::record(serde_json::json!({"state":b.state().to_string(),"percent":b.state_of_charge().value*100.,
             "secondsToEmpty":b.time_to_empty().map(|t|t.value),"secondsToFull":b.time_to_full().map(|t|t.value),
-            "health":b.state_of_health().value*100.}))
+            "health":b.state_of_health().value*100.})))
     }
     Ok(Value::Array(list))
 }

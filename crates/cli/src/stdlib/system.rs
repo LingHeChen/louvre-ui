@@ -124,9 +124,9 @@ pub fn install(host: &mut Host) -> Result<()> {
         s.refresh_memory();
         s.refresh_cpu_list(sysinfo::CpuRefreshKind::new());
         Ok(
-            json!({"os":sysinfo::System::name(),"version":sysinfo::System::os_version(),
+            json!({"os":sysinfo::System::name().unwrap_or_else(||std::env::consts::OS.into()),"version":sysinfo::System::os_version().unwrap_or_default(),
             "arch":std::env::consts::ARCH,
-            "cpuCount":s.cpus().len(),"cpu":s.cpus().first().map(|cpu|cpu.brand()),
+            "cpuCount":s.cpus().len(),"cpu":s.cpus().first().map(|cpu|cpu.brand()).unwrap_or_default(),
             "totalMemory":s.total_memory(),"availableMemory":s.available_memory()}),
         )
     })?;

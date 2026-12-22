@@ -123,7 +123,12 @@ impl Network {
         }
         Ok(builder)
     }
-    pub(super) async fn http(&self, req: &Value) -> Result<Value> {
+    pub(super) async fn http(
+        &self,
+        req: &Value,
+        token: super::Cancellation,
+        deadline: std::time::Instant,
+    ) -> Result<Value> {
         let method = Method::from_bytes(string(req, "method")?.as_bytes())?;
         if !matches!(
             method,
@@ -177,7 +182,12 @@ impl Network {
             let path = path.as_str().ok_or("invalid download path")?.to_owned();
             let storage = self.files.clone();
             result["path"] = path.clone().into();
-            tokio::task::spawn_blocking(move || storage.write(&path, &bytes)).await??;
+            tokio::task::spawn_blocking(move || {
+                storage.write(&path, &bytes, || {
+                    !token.is_cancelled() && std::time::Instant::now() < deadline
+                })
+            })
+            .await??;
         } else {
             result["body"] = B64.encode(&bytes).into()
         }

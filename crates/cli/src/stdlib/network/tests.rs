@@ -200,7 +200,7 @@ fn stream_incremental_events_and_real_socket_echo() -> Result<()> {
         let mut sse = accept(&server)?;
         let (h, _) = request(&mut sse)?;
         assert!(h.to_ascii_lowercase().contains("last-event-id: prev"));
-        sse.write_all("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nConnection: close\r\n\r\n\u{feff}: hello\r\nid: 1\r\nretry: 10\r\nevent: note\r\ndata: 你\r".as_bytes())?;
+        sse.write_all("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nConnection: close\r\n\r\n\u{feff}: hello\r\ndata: intro\r\n\r\nid: 1\r\nretry: 10\r\nevent: note\r\ndata: 你\r".as_bytes())?;
         sse.write_all("\ndata: 好\r\n\r\n".as_bytes())?;
         // The client must receive the first event while the stream remains open.
         assert_eq!(socket.recv_from(&mut bytes)?.0, 2);
@@ -227,6 +227,8 @@ fn stream_incremental_events_and_real_socket_echo() -> Result<()> {
         assert(raw==packet and isBytes)
         await(ws:close())
         local stream=await(require("sse").connect("$HTTP/events",{lastEventId="prev"}))
+        local intro=await(stream:next())
+        assert(intro.data=="intro" and intro.retry==nil and intro.id=="prev")
         local first=await(stream:next())
         assert(first.event=="note" and first.id=="1" and first.retry==10 and first.data=="你\n好")
         await(udp:send("ok"))

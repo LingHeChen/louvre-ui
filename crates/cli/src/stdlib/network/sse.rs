@@ -35,10 +35,10 @@ impl Parser {
             }
             let mut data = std::mem::take(&mut self.data);
             data.pop();
-            return Ok(Some(
+            return Ok(Some(crate::stdlib::record(
                 json!({"event":if event.is_empty(){"message"}else{&event},
                 "data":data,"id":self.id,"retry":self.retry}),
-            ));
+            )));
         }
         let (key, value) = line.split_once(':').unwrap_or((line, ""));
         let value = value.strip_prefix(' ').unwrap_or(value);
@@ -85,7 +85,10 @@ impl Events {
             response,
             bytes: Vec::new(),
             pending: Bytes::new(),
-            parser: Parser::default(),
+            parser: Parser {
+                id: req["lastEventId"].as_str().unwrap_or_default().into(),
+                ..Default::default()
+            },
         })
     }
     pub async fn next(&mut self) -> Result<Value> {

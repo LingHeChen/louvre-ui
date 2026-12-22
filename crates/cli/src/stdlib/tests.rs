@@ -114,6 +114,9 @@ fn data_and_path_libraries_match_the_luau_api() -> Result<()> {
     assert(url.join("https://example.org/a","/b")=="https://example.org/b")
     local parsed=url.parse("https://example.org/abc?"..url.params({q="雨 天",limit=3}))
     assert(parsed.params.q=="雨 天" and parsed.host=="example.org")
+    local minimal=url.parse("file:///a/b")
+    assert(minimal.port==nil and minimal.host==nil and minimal.fragment==nil and minimal.query==nil,
+        "absent URL fields must be nil")
     local toml=require("toml")
     assert(toml.parse(toml.stringify({name="春天",data={code=23}})).data.code==23)
     local uuid=require("uuid")
@@ -189,7 +192,7 @@ fn links_cannot_escape_the_directory_handle() -> Result<()> {
     let storage = files::Storage::new(&Settings::default(), None)?;
     std::os::unix::fs::symlink(temp.path(), storage.data.join("escape"))?;
     fs::write(temp.path().join("data"), b"preserved")?;
-    assert!(storage.write("escape/data", b"no").is_err());
+    assert!(storage.write("escape/data", b"no", || true).is_err());
     assert!(storage.read("escape/data").is_err());
     assert_eq!(fs::read(temp.path().join("data"))?, b"preserved");
     Ok(())
@@ -236,15 +239,15 @@ fn picking_a_file_does_not_grant_its_directory_or_write_access() -> Result<()> {
     let path = a.to_str().unwrap();
     assert_eq!(storage.read(path)?, b"one");
     assert_eq!(storage.shell_path(path)?, a);
-    assert!(storage.write(path, b"denied").is_err());
+    assert!(storage.write(path, b"denied", || true).is_err());
     assert!(storage.read(b.to_str().unwrap()).is_err());
     assert!(storage.shell_path(b.to_str().unwrap()).is_err());
     let dest = dir.join("saved.txt");
     storage.grant(&dest, true)?;
-    storage.write(dest.to_str().unwrap(), b"ok")?;
+    storage.write(dest.to_str().unwrap(), b"ok", || true)?;
     assert_eq!(fs::read(dest)?, b"ok");
     storage.grant(&dir, false)?;
     assert_eq!(storage.read(b.to_str().unwrap())?, b"two");
-    assert!(storage.write(b.to_str().unwrap(), b"no").is_err());
+    assert!(storage.write(b.to_str().unwrap(), b"no", || true).is_err());
     Ok(())
 }

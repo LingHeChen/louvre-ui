@@ -57,7 +57,7 @@ fn read_file(dir: &Dir, path: &Path) -> Result<Vec<u8>> {
     }
     Ok(out)
 }
-fn safe_write(dir: &Dir, path: &Path, data: &[u8]) -> Result<()> {
+fn safe_write(dir: &Dir, path: &Path, data: &[u8], active: impl FnOnce() -> bool) -> Result<()> {
     if data.len() > MAX {
         return Err("file exceeds 8 MiB".into());
     }
@@ -74,6 +74,11 @@ fn safe_write(dir: &Dir, path: &Path, data: &[u8]) -> Result<()> {
         file.write_all(data)?;
         file.sync_all()?;
         drop(file);
+        // Cancellation can arrive while a blocking worker writes or syncs.
+        // Check at the commit point even if the awaiting future has gone away.
+        if !active() {
+            return Err("write cancelled or timed out".into());
+        }
         dest.rename(&temp, &dest, name)?;
         Ok(())
     })();
@@ -272,18 +277,21 @@ impl Storage {
         let (dir, rel) = self.resolve(path, false)?;
         read_file(&dir, &rel)
     }
-    pub fn write(&self, path: &str, bytes: &[u8]) -> Result<()> {
+    pub fn write(&self, path: &str, bytes: &[u8], active: impl Fn() -> bool) -> Result<()> {
+        if !active() {
+            return Err("write cancelled or timed out".into());
+        }
         let (dir, rel) = self.resolve(path, true)?;
-        safe_write(&dir, &rel, bytes)
+        safe_write(&dir, &rel, bytes, active)
     }
-    fn operation(&self, req: Value) -> Result<Value> {
+    fn operation(&self, req: Value, token: &louvre_ui::Cancellation) -> Result<Value> {
         let path = string(&req, "path")?;
         let op = string(&req, "op")?;
         match op {
             "read" => return Ok(B64.encode(self.read(path)?).into()),
             "write" => {
                 let bytes = B64.decode(string(&req, "bytes")?)?;
-                self.write(path, &bytes)?;
+                self.write(path, &bytes, || !token.is_cancelled())?;
                 return Ok(bytes.len().into());
             }
             _ => {}
@@ -342,7 +350,7 @@ impl Storage {
         }
         Ok(true.into())
     }
-    fn store(&self, req: Value) -> Result<Value> {
+    fn store(&self, req: Value, token: &louvre_ui::Cancellation) -> Result<Value> {
         // Every window has its own set of file-picker grants and Storage.
         // Lock a stable sibling: the data file itself is replaced atomically.
         static LOCAL_STORE: Mutex<()> = Mutex::new(());
@@ -356,6 +364,9 @@ impl Storage {
             .into_std();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         loop {
+            if token.is_cancelled() {
+                return Err("store operation cancelled".into());
+            }
             match lock.try_lock() {
                 Ok(()) => break,
                 Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
@@ -389,7 +400,9 @@ impl Storage {
             }
             _ => return Err("unknown store operation".into()),
         }
-        safe_write(&self.settings, name, &serde_json::to_vec(&data)?)?;
+        safe_write(&self.settings, name, &serde_json::to_vec(&data)?, || {
+            !token.is_cancelled()
+        })?;
         Ok(true.into())
     }
 }
@@ -401,13 +414,13 @@ pub fn install(host: &mut Host, storage: Arc<Storage>) -> Result<()> {
         if token.is_cancelled() {
             return Err(error("cancelled"));
         }
-        files.operation(req).map_err(error)
+        files.operation(req, &token).map_err(error)
     })?;
     host.register_task("std.store", move |req, token| {
         if token.is_cancelled() {
             return Err(error("cancelled"));
         }
-        storage.store(req).map_err(error)
+        storage.store(req, &token).map_err(error)
     })?;
     Ok(())
 }
@@ -415,6 +428,24 @@ pub fn install(host: &mut Host, storage: Arc<Storage>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelled_writes_do_not_commit_or_leave_temporary_files() -> Result<()> {
+        let storage = Storage::new(&Settings::default(), None)?;
+        storage.write("note", b"original", || true)?;
+        let calls = std::cell::Cell::new(0);
+        let result = storage.write("note", b"replacement", || {
+            calls.set(calls.get() + 1);
+            // First check passes. The second simulates cancellation during sync.
+            calls.get() == 1
+        });
+        assert!(result.is_err());
+        assert_eq!(calls.get(), 2);
+        assert_eq!(storage.read("note")?, b"original");
+        assert!(storage.write("new", b"data", || false).is_err());
+        assert_eq!(fs::read_dir(storage.data)?.count(), 1);
+        Ok(())
+    }
 
     #[test]
     fn independent_windows_do_not_overwrite_each_others_store_keys() -> Result<()> {
@@ -431,7 +462,10 @@ mod tests {
                     gate.wait();
                     for i in 0..6 {
                         store
-                            .store(json!({"op":"set","key":format!("{window}-{i}"),"value":window}))
+                            .store(
+                                json!({"op":"set","key":format!("{window}-{i}"),"value":window}),
+                                &Default::default(),
+                            )
                             .unwrap();
                     }
                 });
@@ -439,7 +473,10 @@ mod tests {
         });
         for window in 0..windows.len() {
             for i in 0..6 {
-                let data = windows[0].store(json!({"op":"get","key":format!("{window}-{i}")}))?;
+                let data = windows[0].store(
+                    json!({"op":"get","key":format!("{window}-{i}")}),
+                    &Default::default(),
+                )?;
                 assert_eq!(data["value"], window);
             }
         }
