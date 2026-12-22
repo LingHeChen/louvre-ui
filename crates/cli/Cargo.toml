@@ -12,6 +12,9 @@ name = "louvre-ui"
 path = "src/main.rs"
 
 [features]
+default = ["network", "tray"]
+network = []
+tray = ["louvre-gpui?/tray"]
 desktop = ["dep:louvre-gpui", "louvre-ui/native-package","dep:notify-rust","dep:starship-battery"]
 
 [dependencies]
@@ -29,6 +32,7 @@ semver = "1"
 toml_edit = "0.25"
 ureq = { version = "=3.2.0", default-features = false, features = ["rustls", "socks-proxy"] }
 url = "2"
+ruzstd = { version = "0.8.3", default-features = false, features = ["std"] }
 louvre-native = { path = "../native-sdk" }
 chrono = { version = "0.4.45", default-features = false, features = ["clock","std"] }
 dirs = "5.0"

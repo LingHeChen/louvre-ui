@@ -53,13 +53,18 @@ fn checked(command: &mut Command) -> Result<()> {
     Ok(())
 }
 
-pub fn write(out: &Path, format: &str, info: &Metadata, bytes: &[u8]) -> Result<()> {
+pub fn write(out: &Path, format: &str, info: &Metadata, bytes: &[u8], runner: &[u8]) -> Result<()> {
     if format == "app" {
-        return app(out, info, bytes);
+        return app(out, info, bytes, runner);
     }
     let mount = out.parent().ok_or("missing build directory")?.join("image");
     fs::create_dir(&mount)?;
-    app(&mount.join(format!("{}.app", info.name)), info, bytes)?;
+    app(
+        &mount.join(format!("{}.app", info.name)),
+        info,
+        bytes,
+        runner,
+    )?;
     symlink("/Applications", mount.join("Applications"))?;
     checked(
         Command::new("/usr/bin/hdiutil")
@@ -73,14 +78,14 @@ pub fn write(out: &Path, format: &str, info: &Metadata, bytes: &[u8]) -> Result<
     )
 }
 
-fn app(out: &Path, info: &Metadata, bytes: &[u8]) -> Result<()> {
+fn app(out: &Path, info: &Metadata, bytes: &[u8], runner: &[u8]) -> Result<()> {
     let contents = out.join("Contents");
     let macos = contents.join("MacOS");
     let resources = contents.join("Resources");
     fs::create_dir_all(&macos)?;
     fs::create_dir(&resources)?;
     let exe = macos.join(RUNNER);
-    fs::copy(std::env::current_exe()?, &exe)?;
+    fs::write(&exe, runner)?;
     fs::set_permissions(&exe, fs::Permissions::from_mode(0o755))?;
     fs::write(contents.join(DATA), bytes)?;
     fs::write(

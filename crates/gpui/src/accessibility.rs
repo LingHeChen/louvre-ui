@@ -361,16 +361,16 @@ impl TreeState {
     }
 }
 
-struct Handler(async_channel::Sender<Request>);
+struct Handler(DesktopHandle);
 impl accesskit::ActivationHandler for Handler {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
-        let _ = self.0.try_send(Request::Activate);
+        let _ = self.0.enqueue(Request::Activate);
         None
     }
 }
 impl accesskit::ActionHandler for Handler {
     fn do_action(&mut self, action: ActionRequest) {
-        let _ = self.0.try_send(Request::Accessible(action));
+        let _ = self.0.enqueue(Request::Accessible(action));
     }
 }
 
@@ -383,7 +383,7 @@ pub(super) struct Bridge {
 }
 
 impl Bridge {
-    pub(super) fn new(window: &Window, sender: async_channel::Sender<Request>) -> Self {
+    pub(super) fn new(window: &Window, sender: DesktopHandle) -> Self {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         // TestWindow deliberately has no OS view.
         let adapter = if cfg!(test) {

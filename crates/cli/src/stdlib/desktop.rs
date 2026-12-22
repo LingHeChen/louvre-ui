@@ -12,10 +12,10 @@ fn check(permissions: &Permissions, req: &Value, pool: &Pool) -> Result<()> {
         | "dialog.message" | "dialog.confirm" => permissions.dialog,
         "shell.url" | "shell.open" | "shell.reveal" => permissions.shell,
         "shortcut.register" => req["global"] != true || permissions.shortcut,
-        "menu.set" | "menu.popup" | "screen.list" | "system.theme" | "window.list"
-        | "window.info" | "window.title" | "window.open" | "window.close" | "window.focus"
-        | "window.post" | "window.minimize" | "window.maximize" | "window.fullscreen"
-        | "window.resize" => true,
+        "menu.set" | "menu.popup" | "menu.context" | "screen.list" | "system.theme"
+        | "window.list" | "window.info" | "window.title" | "window.open" | "window.close"
+        | "window.focus" | "window.post" | "window.minimize" | "window.maximize"
+        | "window.fullscreen" | "window.resize" => true,
         "tray.create" => permissions.tray && pool.has_service("tray"),
         _ => return Err("unknown desktop request".into()),
     };

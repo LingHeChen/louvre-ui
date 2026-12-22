@@ -1,5 +1,5 @@
-//! Build on the target OS. The running CLI is the version-matched native
-//! runner. Build outputs never need Cargo, a source tree, or an installed CLI.
+//! Build on the target OS using a version-matched precompiled runner.
+//! Build outputs never need Cargo, a source tree, or an installed CLI.
 use crate::{Project, Result, fail, inspect, project};
 use louvre_gpui::Desktop;
 use payload::Payload;
@@ -13,6 +13,7 @@ use std::{
 
 mod payload;
 mod platform;
+mod runners;
 #[cfg(test)]
 mod tests;
 
@@ -185,7 +186,8 @@ pub fn build(args: impl Iterator<Item = OsString>) -> Result<()> {
         .prefix(".louvre-")
         .tempdir_in(dir)?;
     let staged = stage.path().join(filename);
-    platform::write(&staged, format, &payload.metadata, &bytes)?;
+    let runner = runners::resolve(&project.installed.native)?;
+    platform::write(&staged, format, &payload.metadata, &bytes, &runner)?;
     if let Ok(attr) = out.symlink_metadata() {
         if !opts.force || attr.is_symlink() || !platform::replaceable(&out, format)? {
             return Err(fail(

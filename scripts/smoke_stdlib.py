@@ -52,7 +52,7 @@ assert(require("toml").parse("n=2").n==2 and #require("uuid").v4()==36)
 local url=require("url")
 assert(url.parse(api).host=="127.0.0.1")
 local replied=false
-local presses=0
+local presses, contextual=0,0
 window.onMessage(function(msg, from)
     if msg=="pong-"..round and from=="details" then replied=true end
 end)
@@ -86,6 +86,12 @@ local function verify()
     end
     local removeMenu=await(menu.set({{id="orders",label="订单"},{id="print",label="打印"}},function(action)
         status:set(action)
+    end))
+    local removeContext=await(menu.context({{id="disabled",label="不可用",disabled=true},
+        {separator=true},{id="copy",label="复制"}},function(id)
+        assert(id=="copy")
+        contextual+=1
+        log.info("CONTEXT",round,contextual)
     end))
     local removeLocal=await(shortcut.register("mod+shift+j",function()
         presses+=1
@@ -130,6 +136,12 @@ local function verify()
         for _=1,150 do if presses>0 then break end
         await(task.sleep(40)) end
         assert(presses==1,"expected a single keyboard callback")
+        log.info("RIGHT_CLICK",round)
+        for _=1,150 do if contextual>0 then break end
+            await(task.sleep(40)) end
+        assert(contextual==1,"right click menu did not select the enabled item")
+        log.info("DISMISS",round)
+        assert(await(menu.popup({{id="cancel",label="取消"}}))==nil)
     end
     local posted=await(http.post(api.."/done",{json={round=round,mode=env.mode,child=replied}}))
     assert(posted.status==200 and json.decode(posted.text).ok==true)
@@ -138,6 +150,7 @@ local function verify()
     if round~="one" then
         removeLocal()
         removeMenu()
+        removeContext()
         await(task.sleep(500))
         app.quit()
     end
@@ -199,7 +212,7 @@ def exercise(command, cwd, env, probe, rounds, reports, project, keys):
             for turn in rounds:
                 if turn == "two":
                     (project / ".env.development.local").write_text("ROUND=two\n", encoding="utf-8")
-                fired = False
+                fired = clicked = dismissed = False
                 seen_child = False
                 deadline = time.monotonic() + 40
                 while child.poll() is None and time.monotonic() < deadline:
@@ -219,6 +232,14 @@ def exercise(command, cwd, env, probe, rounds, reports, project, keys):
                                         "windowfocus", "--sync", "key", "--clearmodifiers", "ctrl+shift+j"],
                                        timeout=6, check=True)
                         fired = True
+                    if keys and not clicked and "RIGHT_CLICK " + turn in data:
+                        subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Louvre Standard$",
+                                        "mousemove", "--window", "%1", "140", "100", "click", "3",
+                                        "sleep", "0.25", "key", "Down", "Return"], check=True, timeout=6)
+                        clicked = True
+                    if keys and not dismissed and "DISMISS " + turn in data:
+                        subprocess.run(["xdotool", "sleep", "0.25", "key", "Escape"], check=True, timeout=6)
+                        dismissed = True
                     if "VERIFIED " + turn in data and seen:
                         break
                     time.sleep(0.08)
@@ -227,6 +248,7 @@ def exercise(command, cwd, env, probe, rounds, reports, project, keys):
                         f"Window validation failed at {turn}, exit={child.poll()}\n{data[-3200:]}")
                 if keys:
                     require(data.count("KEY " + turn + " ") == 1, "duplicate local shortcut")
+                    require(data.count("CONTEXT " + turn + " ") == 1, "duplicate context menu action")
                 expected = {"round": turn, "mode": "production" if turn == "release" else "development", "child": True}
                 require(reports and reports[-1] == expected, f"unexpected reports: {reports}")
                 print("Desktop validated", reports[-1], flush=True)
@@ -317,6 +339,6 @@ if __name__ == "__main__":
     parser.add_argument("--hotkey", action="store_true")
     parser.add_argument("--analyzer", type=Path)
     args = parser.parse_args()
-    if args.ci_clipboard and os.getenv("GITHUB_ACTIONS") != "true":
-        raise SystemExit("Refusing to overwrite the desktop clipboard outside hosted CI")
+    if (args.ci_clipboard or args.keys) and os.getenv("GITHUB_ACTIONS") != "true":
+        raise SystemExit("Keyboard and clipboard probes run only on a disposable CI desktop")
     verify(args.binary.resolve(strict=True), args.desktop, args.ci_clipboard, args.tray, args.hotkey, args.keys, args.analyzer)

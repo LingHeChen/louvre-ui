@@ -1,6 +1,8 @@
 //! A window owns its local bindings. Only data and event senders are shared
 //! with OS callbacks. Registration and teardown always run on the GPUI thread.
+mod bar;
 mod menu;
+#[cfg(feature = "tray")]
 mod tray;
 use super::*;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
@@ -13,6 +15,7 @@ use std::{
 
 type Route = (DesktopHandle, String);
 static HOTKEYS: LazyLock<Mutex<HashMap<u32, Route>>> = LazyLock::new(Default::default);
+static MENUS: LazyLock<Mutex<HashMap<String, DesktopHandle>>> = LazyLock::new(Default::default);
 static TRAYS: LazyLock<Mutex<HashMap<String, DesktopHandle>>> = LazyLock::new(Default::default);
 
 fn routes() {
@@ -25,6 +28,18 @@ fn routes() {
                 handle.signal(json!({"kind":"shortcut","key":key}))
             }
         }));
+        use tray_icon::menu::MenuEvent;
+        MenuEvent::set_event_handler(Some(|event: MenuEvent| {
+            let Some((key, action)) = event.id.0.split_once('/') else {
+                return;
+            };
+            if let Some(handle) = MENUS.lock().expect("menu routes").get(key) {
+                handle.signal(json!({"kind":"menu","key":key,"value":action}));
+            } else if let Some(handle) = TRAYS.lock().expect("tray routes").get(key) {
+                handle.signal(json!({"kind":"tray","key":key,"value":action}))
+            }
+        }));
+        #[cfg(feature = "tray")]
         tray::events();
     });
 }
@@ -46,8 +61,10 @@ pub(super) struct Bindings {
     manager: Option<Rc<GlobalHotKeyManager>>,
     globals: HashMap<String, Registered>,
     local: HashMap<String, Keystroke>,
+    #[cfg(feature = "tray")]
     icons: HashMap<String, tray::Tray>,
-    menu: Option<Menu>,
+    menu: Option<bar::Bar>,
+    context: Option<Menu>,
     popup: Option<Popup>,
 }
 fn key_name(chord: &str, global: bool) -> String {
@@ -71,10 +88,14 @@ impl Bindings {
     pub(super) fn remove(&mut self, key: &str, cx: &mut Context<View>) {
         self.local.remove(key);
         self.globals.remove(key);
+        #[cfg(feature = "tray")]
         self.icons.remove(key);
         if self.menu.as_ref().is_some_and(|m| m.key == key) {
             self.menu = None;
             cx.notify();
+        }
+        if self.context.as_ref().is_some_and(|m| m.key == key) {
+            self.context = None;
         }
         if self.popup.as_ref().is_some_and(|m| m.menu.key == key) {
             self.popup = None;
@@ -92,7 +113,11 @@ impl Bindings {
         if key.is_empty() || key.len() > 128 || key.contains('/') {
             return Err(error("invalid binding id"));
         }
-        if self.local.len() + self.globals.len() + self.icons.len() >= 64 {
+        #[cfg(feature = "tray")]
+        let trays = self.icons.len();
+        #[cfg(not(feature = "tray"))]
+        let trays = 0;
+        if self.local.len() + self.globals.len() + trays >= 64 {
             return Err(error("too many active bindings"));
         }
         match text(req, "op")? {
@@ -129,21 +154,29 @@ impl Bindings {
                     self.local.insert(key, stroke);
                 }
             }
+            #[cfg(feature = "tray")]
             "tray.create" => {
                 routes();
                 let icon = tray::Tray::new(&key, req, handle)?;
                 self.icons.insert(key, icon);
             }
-            "menu.set" | "menu.popup" => {
+            "menu.set" => {
+                let mut bar = bar::Bar::parse(req, key)?;
+                // Windows can have only one subclass for this menu library.
+                self.menu = None;
+                bar.attach(window, handle)?;
+                self.menu = Some(bar);
+                cx.notify()
+            }
+            "menu.context" => {
+                self.context = Some(Menu::read(req, key)?);
+            }
+            "menu.popup" => {
                 let menu = Menu::read(req, key)?;
-                if req["op"] == "menu.set" {
-                    self.menu = Some(menu)
-                } else {
-                    if let Some(old) = self.popup.take() {
-                        old.dismiss(handle);
-                    }
-                    self.popup = Some(Popup::new(menu, window));
+                if let Some(old) = self.popup.take() {
+                    old.dismiss(handle);
                 }
+                self.popup = Some(Popup::new(menu, window, true));
                 cx.notify()
             }
             _ => return Err(error("unsupported desktop operation")),

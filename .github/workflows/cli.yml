@@ -140,6 +140,11 @@ jobs:
           cargo build --release --locked --target ${{ matrix.target }} -p louvre-sqlite -p louvre-regex
           worker_path="$(cd target/${{ matrix.target }}/release && pwd)"
           if [ "$RUNNER_OS" = Windows ]; then worker_path="$(cygpath -w "$worker_path")"; fi
+          python_bin=python3
+          if [ "$RUNNER_OS" = Windows ]; then python_bin=python; fi
+          "$python_bin" -B scripts/build_runtimes.py "target/${{ matrix.target }}/release/runners.bin" --target ${{ matrix.target }}
+          export LOUVRE_RUNTIME_ARCHIVE="$worker_path/runners.bin"
+          echo "LOUVRE_RUNTIME_ARCHIVE=$LOUVRE_RUNTIME_ARCHIVE" >> "$GITHUB_ENV"
           export LOUVRE_NATIVE_DIR="$worker_path"
           echo "LOUVRE_NATIVE_DIR=$worker_path" >> "$GITHUB_ENV"
           cargo build --release --locked --target ${{ matrix.target }} -p louvre-cli --features desktop
@@ -170,6 +175,7 @@ jobs:
               python -B scripts/smoke_cli.py "$cli" --desktop
               python -B scripts/smoke_packages.py "$cli" registry --desktop
               python -B scripts/smoke_stdlib.py "$cli" --desktop --ci-clipboard --tray --hotkey
+              python -B scripts/smoke_profiles.py "$cli" --desktop --tray
               ;;
             Linux)
               unset WAYLAND_DISPLAY
@@ -179,12 +185,14 @@ jobs:
               dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_cli.py "$cli" --desktop
               dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_packages.py "$cli" registry --desktop
               dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_stdlib.py "$cli" --desktop --ci-clipboard --hotkey --keys
+              dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_profiles.py "$cli" --desktop
               ;;
             macOS)
               # Hosted Mac VMs do not guarantee hardware Metal or a logged-in GUI.
               python3 -B scripts/smoke_cli.py "$cli" --dmg
               python3 -B scripts/smoke_packages.py "$cli" registry
               python3 -B scripts/smoke_stdlib.py "$cli"
+              python3 -B scripts/smoke_profiles.py "$cli"
               ;;
           esac
           if [ "$RUNNER_OS" = Windows ]; then

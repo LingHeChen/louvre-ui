@@ -1,0 +1,16 @@
+entry = "src/main.luau"
+
+[package]
+name = "纸笺"
+version = "0.1.0"
+identifier = "org.louvre-ui.paper"
+
+[permissions]
+dialog = true
+clipboard = true
+
+[scripts]
+start = "louvre-ui run ."
+dev = "louvre-ui dev ."
+check = "louvre-ui check . --types"
+build = "louvre-ui build ."

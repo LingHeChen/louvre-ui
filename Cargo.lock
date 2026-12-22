@@ -3415,6 +3415,7 @@ dependencies = [
  "notify-rust",
  "percent-encoding",
  "reqwest",
+ "ruzstd",
  "semver",
  "serde",
  "serde_json",
@@ -5446,6 +5447,12 @@ dependencies = [
  "unicode-properties",
  "unicode-script",
 ]
+
+[[package]]
+name = "ruzstd"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7c1c839d570d835527c9a5e4db7cb2198683a988cb9d7293fc8674e6bd58fc8"
 
 [[package]]
 name = "ryu"

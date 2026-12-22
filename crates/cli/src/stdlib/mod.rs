@@ -4,6 +4,7 @@ mod config;
 mod data;
 mod desktop;
 mod files;
+#[cfg(feature = "network")]
 mod network;
 mod process;
 mod system;
@@ -66,6 +67,7 @@ pub(crate) fn configure(mut host: Host, settings: &Settings, pool: &Pool) -> Res
     host.register("std.app", move |_: ()| Ok(app.clone()))?;
     let storage = Arc::new(files::Storage::new(settings, pool.data_dir())?);
     files::install(&mut host, storage.clone())?;
+    #[cfg(feature = "network")]
     network::install(&mut host, settings, pool, storage.clone(), live)?;
     desktop::install(&mut host, settings, pool, storage.clone())?;
     process::install(&mut host, settings, storage, live)?;

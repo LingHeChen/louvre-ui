@@ -2,16 +2,9 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use tray_icon::{
     Icon, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-    menu::{Menu as NativeMenu, MenuEvent, MenuItem, PredefinedMenuItem},
+    menu::{Menu as NativeMenu, MenuItem, PredefinedMenuItem},
 };
 pub(super) fn events() {
-    MenuEvent::set_event_handler(Some(|event: MenuEvent| {
-        if let Some((key, action)) = event.id.0.split_once('/')
-            && let Some(handle) = TRAYS.lock().expect("tray routes").get(key)
-        {
-            handle.signal(json!({"kind":"tray","key":key,"value":action}))
-        }
-    }));
     TrayIconEvent::set_event_handler(Some(|event: TrayIconEvent| {
         if let TrayIconEvent::Click {
             id,

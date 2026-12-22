@@ -2,7 +2,7 @@
 use super::*;
 use gpui::{AnyElement, MouseButton, MouseDownEvent, div, prelude::*, px, rgb};
 
-#[derive(serde::Deserialize, Default)]
+#[derive(serde::Deserialize, Default, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Item {
     pub id: String,
@@ -10,6 +10,7 @@ pub(super) struct Item {
     pub disabled: bool,
     pub separator: bool,
 }
+#[derive(Clone)]
 pub(in crate::desktop) struct Menu {
     pub key: String,
     pub(super) items: Vec<Item>,
@@ -43,13 +44,7 @@ impl Menu {
             .map(|i| &i.id);
         handle.signal(json!({"kind":"menu","key":self.key,"value":value}))
     }
-    fn draw(
-        &self,
-        active: Option<usize>,
-        popup: bool,
-        dark: bool,
-        cx: &mut Context<View>,
-    ) -> AnyElement {
+    fn draw(&self, active: Option<usize>, dark: bool, cx: &mut Context<View>) -> AnyElement {
         let (bg, fg, hover, soft, border) = if dark {
             (0x242932, 0xf2f5fa, 0x404a5e, 0x969fad, 0x414958)
         } else {
@@ -57,34 +52,19 @@ impl Menu {
         };
         let mut content = div()
             .flex()
+            .flex_col()
+            .p_1()
+            .w(px(226.))
+            .rounded_lg()
+            .border_1()
+            .shadow_lg()
             .text_color(rgb(fg))
             .text_sm()
             .bg(rgb(bg))
             .border_color(rgb(border));
-        if popup {
-            content = content
-                .flex_col()
-                .p_1()
-                .w(px(226.))
-                .rounded_lg()
-                .border_1()
-                .shadow_lg();
-        } else {
-            content = content
-                .items_center()
-                .w_full()
-                .h(px(34.))
-                .flex_shrink_0()
-                .border_b_1()
-                .px_2();
-        }
         for (index, item) in self.items.iter().enumerate() {
             if item.separator {
-                content = content.child(if popup {
-                    div().h(px(1.)).my_1().bg(rgb(border))
-                } else {
-                    div().w(px(1.)).h(px(18.)).mx_1().bg(rgb(border))
-                });
+                content = content.child(div().h(px(1.)).my_1().bg(rgb(border)));
                 continue;
             }
             let mut row = div()
@@ -109,11 +89,7 @@ impl Menu {
                         MouseButton::Left,
                         cx.listener(move |view, _: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
-                            if popup {
-                                view.choose(Some(index), cx);
-                            } else if let Some(menu) = &view.services.bindings.menu {
-                                menu.select(&view.services.handle, Some(index));
-                            }
+                            view.choose(Some(index), cx);
                         }),
                     );
             }
@@ -124,22 +100,26 @@ impl Menu {
 }
 pub(in crate::desktop) struct Popup {
     pub menu: Menu,
+    once: bool,
     x: f32,
     y: f32,
     active: Option<usize>,
 }
 impl Popup {
-    pub(super) fn new(menu: Menu, w: &Window) -> Self {
+    pub(super) fn new(menu: Menu, w: &Window, once: bool) -> Self {
         let cursor = w.mouse_position();
         Self {
             menu,
+            once,
             x: cursor.x.into(),
             y: cursor.y.into(),
             active: None,
         }
     }
     pub(super) fn dismiss(self, handle: &DesktopHandle) {
-        self.menu.select(handle, None)
+        if self.once {
+            self.menu.select(handle, None)
+        }
     }
     fn step(&mut self, delta: isize) {
         let count = self.menu.items.len() as isize;
@@ -159,11 +139,71 @@ impl Popup {
 }
 impl View {
     pub(crate) fn menu_bar(&self, w: &Window, cx: &mut Context<View>) -> Option<AnyElement> {
-        self.services
+        let bar = self
+            .services
             .bindings
             .menu
             .as_ref()
-            .map(|menu| menu.draw(None, false, super::super::windows::theme(w) == "dark", cx))
+            .filter(|bar| bar.visible_in_window())?;
+        let dark = super::super::windows::theme(w) == "dark";
+        let (bg, fg, hover, border) = if dark {
+            (0x242932, 0xf2f5fa, 0x404a5e, 0x414958)
+        } else {
+            (0xffffff, 0x16212c, 0xe7edf7, 0xe0e5ec)
+        };
+        let mut row = div()
+            .flex()
+            .items_center()
+            .w_full()
+            .h(px(34.))
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(rgb(border))
+            .px_2()
+            .text_sm()
+            .text_color(rgb(fg))
+            .bg(rgb(bg));
+        for (i, (label, _)) in bar.groups.iter().enumerate() {
+            row = row.child(
+                div()
+                    .id(("louvre-bar", i))
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(move |el| el.bg(rgb(hover)))
+                    .child(label.clone())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |view, _: &MouseDownEvent, w, cx| {
+                            cx.stop_propagation();
+                            let bindings = &mut view.services.bindings;
+                            if let Some((_, menu)) =
+                                bindings.menu.as_ref().and_then(|bar| bar.groups.get(i))
+                            {
+                                bindings.popup = Some(Popup::new(menu.clone(), w, false));
+                                cx.notify();
+                            }
+                        }),
+                    ),
+            );
+        }
+        Some(row.into_any_element())
+    }
+    pub(crate) fn context_menu(
+        &mut self,
+        _: &MouseDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let bindings = &mut self.services.bindings;
+        if bindings.popup.is_none()
+            && let Some(menu) = bindings.context.clone()
+        {
+            bindings.popup = Some(Popup::new(menu, w, false));
+            cx.stop_propagation();
+            cx.notify();
+        }
     }
     pub(crate) fn popup(&self, w: &Window, cx: &mut Context<View>) -> Option<AnyElement> {
         let popup = self.services.bindings.popup.as_ref()?;
@@ -197,7 +237,6 @@ impl View {
                         .overflow_y_scroll()
                         .child(popup.menu.draw(
                             popup.active,
-                            true,
                             super::super::windows::theme(w) == "dark",
                             cx,
                         )),
@@ -207,7 +246,9 @@ impl View {
     }
     fn choose(&mut self, index: Option<usize>, cx: &mut Context<View>) {
         if let Some(popup) = self.services.bindings.popup.take() {
-            popup.menu.select(&self.services.handle, index);
+            if popup.once || index.is_some() {
+                popup.menu.select(&self.services.handle, index);
+            }
             cx.notify();
         }
     }

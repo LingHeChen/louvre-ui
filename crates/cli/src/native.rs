@@ -64,6 +64,17 @@ impl Image {
     fn allowed(&self) -> bool {
         self.approval.as_deref().is_none_or(approved)
     }
+    /// Standalone templates omit all worker binaries. Include only the
+    /// workers selected by the resolved manifest and its lockfile.
+    #[cfg(feature = "desktop")]
+    pub(crate) fn deploy(&self) -> Result<Self> {
+        let mut image = self.clone();
+        if cfg!(louvre_runners) && matches!(self.program, Program::Bundled(_)) {
+            image.program = Program::External(B64.encode(self.binary()?));
+        }
+        image.approval = None;
+        Ok(image)
+    }
     fn binary(&self) -> Result<Vec<u8>> {
         let bytes = match &self.program {
             Program::Bundled(name) => {

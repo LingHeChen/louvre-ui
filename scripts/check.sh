@@ -70,8 +70,12 @@ CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}" cargo run --offline --manife
 
 if [ -n "${LUAU_ANALYZE:-}" ]; then
     "$LUAU_ANALYZE" crates/core/luau/runtime/*.luau crates/core/luau/ui.luau crates/cli/sdk/*.luau
-    cargo run -q --locked -p louvre-cli -- check examples/workbench --types
+    for project in examples/workbench examples/hello.luau examples/async.luau examples/desktop; do
+        cargo run -q --locked -p louvre-cli -- check "$project" --types
+    done
 else
     echo "SDK static analysis skipped. Set LUAU_ANALYZE to run it."
-    cargo run -q --locked -p louvre-cli -- check examples/workbench
+    for project in examples/workbench examples/hello.luau examples/async.luau examples/desktop; do
+        cargo run -q --locked -p louvre-cli -- check "$project"
+    done
 fi

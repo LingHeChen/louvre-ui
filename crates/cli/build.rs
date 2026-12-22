@@ -3,6 +3,20 @@ use std::{env, fs, io::Write, path::PathBuf};
 
 fn main() {
     println!("cargo:rerun-if-env-changed=LOUVRE_NATIVE_DIR");
+    println!("cargo:rerun-if-env-changed=LOUVRE_RUNTIME_ARCHIVE");
+    println!("cargo:rustc-check-cfg=cfg(louvre_runners)");
+    if let Some(path) = env::var_os("LOUVRE_RUNTIME_ARCHIVE").map(PathBuf::from) {
+        assert!(
+            path.is_absolute() && path.is_file(),
+            "expected absolute path to the runtime archive"
+        );
+        assert!(
+            env::var_os("LOUVRE_TEMPLATE").is_none(),
+            "a template must never include other templates"
+        );
+        println!("cargo:rerun-if-changed={}", path.display());
+        println!("cargo:rustc-cfg=louvre_runners");
+    }
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rustc-check-cfg=cfg(louvre_workers)");
     let folder = env::var_os("LOUVRE_NATIVE_DIR").map(PathBuf::from);

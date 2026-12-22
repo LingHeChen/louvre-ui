@@ -2,8 +2,14 @@
 local desktop=require("@sdk/desktop")
 local task=require("@sdk/task")
 local menu:any={}
-function menu.set(items:any,callback:(string)->())
-    return desktop.bind("menu.set",{items=items},callback)
+function menu.bar(groups:any,callback:(string)->())
+    return desktop.bind("menu.set",{groups=groups},callback)
+end
+function menu.set(items:any,callback:(string)->(),title:string?)
+    return menu.bar({{label=title or "操作",items=items}},callback)
+end
+function menu.context(items:any,callback:(string)->())
+    return desktop.bind("menu.context",{items=items},callback)
 end
 function menu.popup(items:any)
     return async(function()

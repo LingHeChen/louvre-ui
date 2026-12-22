@@ -143,7 +143,12 @@ impl Payload {
             entry: project.app.entry().to_owned(),
             app: compile(&project.app)?,
             imports: project.app.imports().clone(),
-            native: project.installed.native.clone(),
+            native: project
+                .installed
+                .native
+                .iter()
+                .map(|(name, image)| Ok((name.clone(), image.deploy()?)))
+                .collect::<Result<_>>()?,
             licenses: project.installed.licenses.clone(),
             plugins,
             modules,
@@ -161,6 +166,7 @@ impl Payload {
         if self.cli != VERSION || self.modules.len() > Module::MAX_MODULES {
             return Err("incompatible Louvre UI runtime or module count".into());
         }
+        super::runners::validate(&self.native)?;
         let root = Bundle::from_trusted_bytecode(self.entry, decode(self.app)?)?
             .with_imports(self.imports)?;
         for name in self.native.keys() {

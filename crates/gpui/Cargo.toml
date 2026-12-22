@@ -7,6 +7,9 @@ repository.workspace = true
 license-file.workspace = true
 description = "GPUI desktop renderer for Louvre UI"
 
+[features]
+tray = []
+
 [dependencies]
 louvre-ui.workspace = true
 gpui = { version = "=0.2.2", default-features = false, features = ["font-kit", "wayland", "x11", "windows-manifest"] }

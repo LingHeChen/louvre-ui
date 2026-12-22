@@ -74,6 +74,24 @@ fn run() -> Result<ExitCode> {
     if package::launch()? {
         return Ok(ExitCode::SUCCESS);
     }
+    // Release builds compile this entry point again for each runtime profile.
+    // A constant branch lets the linker discard the command parser, SDK type
+    // stubs, dependency resolver and builder from deployed applications.
+    if option_env!("LOUVRE_TEMPLATE").is_some() {
+        if std::env::args_os()
+            .nth(1)
+            .is_some_and(|s| s == "--louvre-template")
+        {
+            println!(
+                "{} {} {}",
+                env!("CARGO_PKG_VERSION"),
+                u8::from(cfg!(feature = "network")),
+                u8::from(cfg!(feature = "tray"))
+            );
+            return Ok(ExitCode::SUCCESS);
+        }
+        return Err("application data missing from Louvre UI runtime".into());
+    }
     let mut args = std::env::args_os().skip(1).peekable();
     let command = args.next().unwrap_or_default();
     let command = command.to_str().ok_or("expected UTF-8 command")?;

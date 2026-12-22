@@ -13,6 +13,7 @@ import tempfile
 from smoke_cli import ROOT, WIN, require
 from smoke_packages import verify
 from smoke_stdlib import verify as verify_stdlib
+from smoke_profiles import verify as verify_profiles
 
 
 def digest(path):
@@ -72,6 +73,7 @@ def main():
         verify(binary, registry, args.desktop, install / "examples/package-lab",
                None if args.local else base + "registry.toml")
         verify_stdlib(binary, desktop=args.desktop)
+        verify_profiles(binary, desktop=args.desktop, tray=args.desktop and sys.platform in ("darwin", "win32"))
 
 
 if __name__ == "__main__":

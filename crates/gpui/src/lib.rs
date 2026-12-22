@@ -51,6 +51,17 @@ enum Request {
 #[derive(Clone)]
 pub struct DesktopHandle(async_channel::Sender<Request>, String);
 impl DesktopHandle {
+    // Close and lease release share the ordered inbox with other requests,
+    // but must still be delivered when a busy window reaches its soft limit.
+    fn enqueue(
+        &self,
+        event: Request,
+    ) -> std::result::Result<(), async_channel::TrySendError<Request>> {
+        if self.0.len() >= 64 {
+            return Err(async_channel::TrySendError::Full(event));
+        }
+        self.0.try_send(event)
+    }
     pub fn window_id(&self) -> &str {
         &self.1
     }
@@ -80,8 +91,7 @@ impl DesktopHandle {
         + Send
         + 'static,
     ) -> Result<()> {
-        self.0
-            .try_send(Request::Update(Box::new(apply)))
+        self.enqueue(Request::Update(Box::new(apply)))
             .map_err(|_| Error::new("desktop queue unavailable"))
     }
 }
@@ -102,7 +112,7 @@ impl Default for Desktop {
 }
 impl Desktop {
     pub fn new() -> Self {
-        let (sender, receiver) = async_channel::bounded(64);
+        let (sender, receiver) = async_channel::unbounded();
         Self {
             id: "main".into(),
             windows: Default::default(),
@@ -282,6 +292,7 @@ impl View {
         cx: &mut Context<Self>,
     ) -> Self {
         let services = desktop::Services::new(&desktop, &runtime, window, cx);
+        let accessibility = accessibility::Bridge::new(window, desktop.handle());
         let root = ComponentView::mount(
             cx.weak_entity(),
             runtime.frame().root.clone(),
@@ -292,7 +303,6 @@ impl View {
             cx,
         );
         let scope = runtime.frame().scope;
-        let accessibility = accessibility::Bridge::new(window, desktop.sender);
         let updates = runtime.updates();
         cx.spawn_in(window, async move |view, cx| {
             while updates.changed().await {
@@ -421,6 +431,7 @@ impl Render for View {
             .flex_col()
             .relative()
             .bg(rgb(0xf4f6fa))
+            .on_mouse_down(gpui::MouseButton::Right, cx.listener(Self::context_menu))
             .children(self.menu_bar(window, cx))
             .child(render::Slot::root(self.root.clone()))
             .child(

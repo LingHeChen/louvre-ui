@@ -54,14 +54,19 @@ pub fn replaceable(out: &Path, _format: &str) -> Result<bool> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn write(out: &Path, _format: &str, _info: &Metadata, bytes: &[u8]) -> Result<()> {
+pub fn write(
+    out: &Path,
+    _format: &str,
+    _info: &Metadata,
+    bytes: &[u8],
+    runner: &[u8],
+) -> Result<()> {
     use std::io::Write;
-    let mut original = File::open(std::env::current_exe()?)?;
     let mut file = File::create_new(out)?;
-    std::io::copy(&mut original, &mut file)?;
+    file.write_all(runner)?;
     file.write_all(bytes)?;
     #[cfg(windows)]
-    gui_subsystem(&mut original, &mut file)?;
+    gui_subsystem(&mut std::io::Cursor::new(runner), &mut file)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -74,7 +79,7 @@ pub fn write(out: &Path, _format: &str, _info: &Metadata, bytes: &[u8]) -> Resul
 /// The CLI uses the console. Only the generated GUI copy should request the
 /// GUI subsystem. PE32 and PE32+ both place Subsystem at optional header + 68.
 #[cfg(windows)]
-fn gui_subsystem(original: &mut File, file: &mut File) -> Result<()> {
+fn gui_subsystem(original: &mut std::io::Cursor<&[u8]>, file: &mut File) -> Result<()> {
     use std::io::{Read, Seek, SeekFrom, Write};
     let mut header = [0u8; 64];
     original.rewind()?;

@@ -31,7 +31,6 @@ pub struct Storage {
     selected: Mutex<BTreeMap<PathBuf, Selection>>,
     dirs: BTreeMap<String, PathBuf>,
     settings: Dir,
-    lock: Mutex<()>,
     _preview: Option<tempfile::TempDir>,
 }
 
@@ -151,7 +150,6 @@ impl Storage {
             roots,
             dirs,
             settings,
-            lock: Mutex::new(()),
             _preview: preview,
             selected: Mutex::default(),
         })
@@ -345,7 +343,27 @@ impl Storage {
         Ok(true.into())
     }
     fn store(&self, req: Value) -> Result<Value> {
-        let _lock = self.lock.lock().map_err(|_| "store unavailable")?;
+        // Every window has its own set of file-picker grants and Storage.
+        // Lock a stable sibling: the data file itself is replaced atomically.
+        static LOCAL_STORE: Mutex<()> = Mutex::new(());
+        let _local = LOCAL_STORE.lock().map_err(|_| "store lock unavailable")?;
+        let lock = self
+            .settings
+            .open_with(
+                "store.lock",
+                OpenOptions::new().read(true).write(true).create(true),
+            )?
+            .into_std();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(5))
+                }
+                Err(e) => return Err(format!("cannot lock application store: {e}").into()),
+            }
+        }
         let key = string(&req, "key")?;
         if key.is_empty() || key.len() > 256 {
             return Err("invalid store key".into());
@@ -392,4 +410,39 @@ pub fn install(host: &mut Host, storage: Arc<Storage>) -> Result<()> {
         storage.store(req).map_err(error)
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn independent_windows_do_not_overwrite_each_others_store_keys() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let windows: Vec<_> = (0..4)
+            .map(|_| Storage::new(&Settings::default(), Some(&root)))
+            .collect::<Result<_>>()?;
+        let gate = std::sync::Barrier::new(windows.len());
+        std::thread::scope(|scope| {
+            for (window, store) in windows.iter().enumerate() {
+                let gate = &gate;
+                scope.spawn(move || {
+                    gate.wait();
+                    for i in 0..6 {
+                        store
+                            .store(json!({"op":"set","key":format!("{window}-{i}"),"value":window}))
+                            .unwrap();
+                    }
+                });
+            }
+        });
+        for window in 0..windows.len() {
+            for i in 0..6 {
+                let data = windows[0].store(json!({"op":"get","key":format!("{window}-{i}")}))?;
+                assert_eq!(data["value"], window);
+            }
+        }
+        Ok(())
+    }
 }

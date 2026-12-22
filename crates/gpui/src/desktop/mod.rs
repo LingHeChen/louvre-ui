@@ -48,7 +48,7 @@ impl DesktopHandle {
             .map_err(|_| error("desktop queue unavailable"))
     }
     pub fn request(&self, call: DesktopCall) {
-        if let Err(e) = self.0.try_send(Request::Service(Box::new(call)))
+        if let Err(e) = self.enqueue(Request::Service(Box::new(call)))
             && let Request::Service(call) = e.into_inner()
         {
             call.fail("desktop queue unavailable")
@@ -58,7 +58,7 @@ impl DesktopHandle {
         DesktopLease(self.clone(), key)
     }
     fn signal(&self, value: Value) {
-        let _ = self.0.try_send(Request::Signal(value));
+        let _ = self.enqueue(Request::Signal(value));
     }
 }
 
@@ -288,5 +288,74 @@ impl View {
                 .install(req, &self.services.handle, window, cx),
         };
         call.done.finish(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[gpui::test]
+    fn context_menu_scopes_selection_cancellation_and_release(cx: &mut gpui::TestAppContext) {
+        use gpui::{Modifiers, MouseButton, point, px};
+        cx.update(crate::install_keys);
+        let mut host = louvre_ui::Host::new();
+        host.register_event(TOPIC).unwrap();
+        let runtime = host
+            .load(
+                r#"
+            local ui=require("ui")
+            local value=ui.state("")
+            require("host").listen("menu","std.desktop",function(e)
+                if e.kind=="menu" then value:set(value:get()..(e.value or "!")) end
+            end)
+            return ui.Text{id="choice",text=value}
+        "#,
+            )
+            .unwrap();
+        let (view, cx) = cx.add_window_view(move |w, cx| View::new(runtime, Desktop::new(), w, cx));
+        cx.update(|w,cx|view.update(cx,|v,cx|{
+            v.services.bindings.install(&json!({"op":"menu.context","key":"test",
+                "items":[{"disabled":true,"id":"a","label":"disabled"},{"separator":true},{"id":"b","label":"choose"}]}),
+                &v.services.handle,w,cx).unwrap();
+        }));
+        cx.run_until_parked();
+        for (keys, expected) in [("escape", ""), ("down enter", "b"), ("up enter", "bb")] {
+            let at = point(px(75.), px(70.));
+            cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+            cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
+            cx.run_until_parked();
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            cx.update(|_, cx| assert_eq!(view.read(cx).runtime.frame().root.text, expected));
+        }
+        cx.update(|_, cx| view.update(cx, |v, cx| v.desktop_release("test", cx)));
+        cx.simulate_mouse_down(
+            point(px(75.), px(70.)),
+            MouseButton::Right,
+            Modifiers::default(),
+        );
+        cx.simulate_keystrokes("down enter");
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(view.read(cx).runtime.frame().root.text, "bb"));
+    }
+    #[test]
+    fn saturated_inbox_still_orders_teardown_and_quit() {
+        let desktop = Desktop::new();
+        let handle = desktop.handle();
+        let lease = handle.lease("example".into());
+        for _ in 0..96 {
+            handle.signal(Value::Null);
+        }
+        assert_eq!(desktop.receiver.len(), 64);
+        drop(lease);
+        handle.quit().unwrap();
+        for _ in 0..64 {
+            assert!(matches!(
+                desktop.receiver.try_recv(),
+                Ok(Request::Signal(_))
+            ));
+        }
+        assert!(matches!(desktop.receiver.try_recv(),Ok(Request::Release(id)) if id=="example"));
+        assert!(matches!(desktop.receiver.try_recv(), Ok(Request::Quit)));
     }
 }
