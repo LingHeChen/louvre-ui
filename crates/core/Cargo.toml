@@ -7,6 +7,9 @@ repository.workspace = true
 license-file.workspace = true
 description = "Renderer-independent Louvre UI runtime and deterministic headless renderer"
 
+[features]
+native-package = []
+
 [dependencies]
 mlua = { version = "=0.12.3", features = ["luau", "serde", "error-send"] }
 serde.workspace = true

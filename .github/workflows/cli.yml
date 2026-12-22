@@ -1,0 +1,89 @@
+name: Native CLI
+
+on:
+  push:
+    branches: [main, 'release/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15, target: aarch64-apple-darwin}
+          - {os: macos-15-intel, target: x86_64-apple-darwin}
+          - {os: windows-2025, target: x86_64-pc-windows-msvc}
+          - {os: ubuntu-24.04, target: x86_64-unknown-linux-gnu}
+    env:
+      RUSTUP_TOOLCHAIN: 1.97.0
+      CARGO_INCREMENTAL: '0'
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+      PYTHONUTF8: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libfontconfig1-dev libfreetype-dev libglib2.0-dev \
+            libwayland-dev libx11-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libxrandr-dev libxi-dev \
+            libvulkan-dev mesa-vulkan-drivers libegl-dev libssl-dev \
+            xvfb xauth xdotool dbus-x11 fonts-dejavu-core fonts-noto-cjk
+      - name: Select Xcode with Metal
+        if: runner.os == 'macOS'
+        run: |
+          if [ -d /Applications/Xcode_16.4.app ]; then
+            export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+          xcrun -sdk macosx metal --version
+      - name: Verify native toolchain
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustc -vV
+          rustc -vV | grep -Fx "host: ${{ matrix.target }}"
+      - name: Restore build cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target/${{ matrix.target }}/release
+            target/release
+          key: native-v1-${{ matrix.target }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+      - name: Build desktop CLI
+        run: cargo build --release --locked --target ${{ matrix.target }} -p louvre-cli --features desktop
+      - name: Save build cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target/${{ matrix.target }}/release
+            target/release
+      - name: Test headless projects, plugins and core
+        run: cargo test --locked
+      - name: Check native executable
+        run: target/${{ matrix.target }}/release/louvre-ui check examples/workbench

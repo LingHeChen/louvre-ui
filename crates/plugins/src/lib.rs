@@ -11,8 +11,8 @@ use louvre_ui::{Bundle, Error, Host, Module, Result, Runtime};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The plugin API follows this crate's semver, separately from plugin versions.
-pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Version of the plugin contract, independent of CLI and crate releases.
+pub const API_VERSION: &str = "0.1.0";
 
 /// Catalog policy is persisted by the host, separately from plugin files.
 #[derive(Clone, Default, Debug, PartialEq, Eq, Deserialize, Serialize)]
