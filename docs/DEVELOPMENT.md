@@ -113,6 +113,8 @@ python3 -B scripts/smoke_profiles.py target/release/louvre-ui --desktop
 
 [构建流水线](../.github/workflows/cli.yml) 汇总四个目标的 CSV 程序，只在 Linux 生成一次跨平台测试项目和锁文件。每端都用移除 Cargo、rustc 和已有 CLI 的 PATH 重新安装、测试缓存与授权、打包，再删除源目录和旧用户配置，运行移动后的独立应用。Windows 读取原生窗口，Linux 用 Xvfb 和软件渲染。托管 Mac 测试首帧和签名，已登录的 Mac 另用 `--desktop` 检查窗口。
 
+包管理器验收还会将全部 41 个标准模块装入同一个应用，删除开发目录后验证配置隔离。`--desktop` 模式下会启动独立进程，并发执行 SQLite、CSV 和正则查询，验证八项未获授权的操作都被拦截。可以单独执行 `python3 -B scripts/smoke_modules.py target/release/louvre-ui target/local-registry --desktop`。
+
 标准库验收脚本检查环境配置、异步请求、应用存储、进程授权、菜单、子窗口重载以及独立成品。`--ci-clipboard` 会实际写入系统剪贴板，`--keys` 会发送按键和鼠标事件，两者仅供隔离的桌面测试环境使用。Linux 流水线还运行 `scripts/smoke_portal.py`，通过独立会话总线和 Xvfb 验证打包应用收到的文件授权、取消、托盘点击和通知内容。桌面服务端由测试程序提供。
 
 发布后可手动运行[下载验收](../.github/workflows/verify-release.yml)，传入已核对的 `SHA256SUMS` 文件自身的 SHA-256。它使用公开地址下载成品和索引。相同的本机命令是 `python3 -B scripts/verify_release.py <摘要> --desktop`。在支持 Rosetta 的 Apple Silicon 上附加 `--arch x64` 可检查 Intel 包。应用开发者只用下载 CLI，以上制作者脚本不参与日常运行。

@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 from smoke_cli import MAC, WIN, ROOT, SUFFIX, call, isolated, native_runner, require, window
+from smoke_modules import verify as verify_modules
 
 CSV = r'''
 local csv = require("csv")
@@ -182,6 +183,8 @@ def verify(cli, registry, desktop, source, url=None):
             with window([runner], base, env, "Louvre Package B", probe) as wait:
                 wait("Louvre Package B", "AWAIT_CSV_REGEX_SQLITE_OK")
         print("Independent app after removing CLI, sources, registry, cache and old profile:", result.strip(), flush=True)
+
+    verify_modules(cli, registry, desktop)
 
 
 if __name__ == "__main__":
