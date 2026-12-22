@@ -13,7 +13,7 @@ end
 
 local function open(name: string?)
     local handle: number = call("open", { name = name or ":memory:" })
-    local function statement(sql: string, bindings: Args?)
+    local function statement(sql: string, bindings: Args?): Params
         return { handle = handle, sql = sql, bindings = bindings }
     end
     return {

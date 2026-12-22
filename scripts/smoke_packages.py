@@ -22,7 +22,7 @@ assert(not pcall(host.call, "native.call", {package = "csv", method = "undeclare
 '''
 
 
-def verify(cli, registry, desktop, source):
+def verify(cli, registry, desktop, source, url=None):
     with tempfile.TemporaryDirectory(prefix="louvre-packages-") as tmp:
         base = Path(tmp).resolve()
         home = base / "用户项目 with spaces"
@@ -68,10 +68,26 @@ def verify(cli, registry, desktop, source):
         run("add", "json@^99", ok=False)
         require((manifest.read_bytes(), lock.read_bytes()) == before, "failed resolution changed project")
 
-        index = "registry/registry.toml"
-        shutil.copytree(registry, project / "registry")
+        index = url or "registry/registry.toml"
+        if not url:
+            shutil.copytree(registry, project / "registry")
+        require("1.0.0" in run("list"), "stock packages missing")
+        def digest_of(name):
+            return hashlib.sha256((registry / name).read_bytes()).hexdigest()
+
+        lua_digest = digest_of("json-0.1.2.lvpk")
+        digest = digest_of("csv-1.0.0.lvpk")
+        run("add", "json", "--registry", index, "--sha256", lua_digest)
+        require(lua_digest in run("list"), "external Lua module missing")
+        first_frame()
+        print("External json.lua", lua_digest, "from", index, "OK", flush=True)
         run("add", "csv", "--registry", index, ok=False)
-        run("add", "csv", "--native", "--registry", index)
+        before = (manifest.read_bytes(), lock.read_bytes())
+        run("add", "csv", "--native", "--registry", index, "--sha256", "0"*64, ok=False)
+        require(before == (manifest.read_bytes(), lock.read_bytes()), "hash mismatch changed lock")
+        require(not (home / "profile/approved" / digest).exists(), "unverified executable trusted")
+        run("add", "csv", "--native", "--registry", index, "--sha256", digest)
+        print("Portable lock SHA256", hashlib.sha256(lock.read_bytes()).hexdigest(), flush=True)
         require("csv@1.0.0" in run("list"), "native extension missing")
         main = project / "src/main.luau"
         file = main.read_text(encoding="utf-8")
@@ -79,7 +95,6 @@ def verify(cli, registry, desktop, source):
         require("local csv" in file, "test must invoke external extension")
         main.write_text(file, encoding="utf-8")
         first_frame()
-        digest = hashlib.sha256((project / "registry/csv-1.0.0.lvpk").read_bytes()).hexdigest()
         cached = project / ".louvre/packages" / (digest + ".lvpk")
         with cached.open("ab") as f:
             f.write(b"tampered")
@@ -88,7 +103,8 @@ def verify(cli, registry, desktop, source):
         shutil.rmtree(home / "profile")
         run("install", "--locked", ok=False)
         run("install", "--locked", "--allow-native")
-        shutil.rmtree(project / "registry")
+        if not url:
+            shutil.rmtree(project / "registry")
         run("install", "--offline", "--locked")
         first_frame()
         print("External csv worker", digest, "quoted Unicode, error recovery, tamper and consent checks OK", flush=True)
@@ -126,5 +142,6 @@ if __name__ == "__main__":
     flags.add_argument("registry", type=Path)
     flags.add_argument("--desktop", action="store_true")
     flags.add_argument("--example", type=Path, default=ROOT / "examples/package-lab")
+    flags.add_argument("--url", help="Exercise HTTPS instead of a local copy of the same index")
     args = flags.parse_args()
-    verify(args.binary.resolve(strict=True), args.registry.resolve(strict=True), args.desktop, args.example)
+    verify(args.binary.resolve(strict=True), args.registry.resolve(strict=True), args.desktop, args.example, args.url)

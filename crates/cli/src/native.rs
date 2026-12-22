@@ -304,3 +304,5 @@ impl Pool {
         Ok(host)
     }
 }
+#[cfg(all(test, any(unix, louvre_workers)))]
+mod tests;

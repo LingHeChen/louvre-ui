@@ -48,6 +48,10 @@ fn connect(name: &str) -> Result<Connection, String> {
         }
         let base =
             PathBuf::from(std::env::var_os("LOUVRE_DATA_DIR").ok_or("data directory missing")?);
+        // macOS exposes /private/var as /var. SQLite's NOFOLLOW checks
+        // every component, so resolve the host-selected directory only.
+        #[cfg(unix)]
+        let base = base.canonicalize().map_err(|e| e.to_string())?;
         let file = base.join(format!("db-{name}"));
         if file.symlink_metadata().is_ok_and(|meta| !meta.is_file()) {
             return Err("database must be an ordinary file".into());

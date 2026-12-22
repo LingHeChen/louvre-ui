@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble one pinned, portable .lvpk from independently built workers."""
+"""Publish pure Lua and a single portable Rust package with prebuilt targets."""
 import argparse
 from pathlib import Path
 import platform
@@ -33,11 +33,17 @@ def assemble(cli, workers, target, single=False):
             shutil.copyfile(source, dest)
         licenses = (ROOT / "LICENSE").read_text(encoding="utf-8") + "\n" + third_party(("louvre-csv",))
         (root / "LICENSE").write_text(licenses, encoding="utf-8")
-        record = subprocess.check_output([cli.resolve(), "pack", root], cwd=temp, encoding="utf-8")
-        print(record)
-        package, = Path(temp).glob("*.lvpk")
-        shutil.copyfile(package, target / package.name)
-        (target / "registry.toml").write_text("format = 1\n\n" + record, encoding="utf-8")
+        records = []
+        for package in (ROOT / "packages/classic", ROOT / "packages/json", root):
+            record = subprocess.check_output([cli.resolve(), "pack", package], cwd=temp, encoding="utf-8")
+            print(record)
+            records.append(record)
+        archives = list(Path(temp).glob("*.lvpk"))
+        if len(archives) != len(records):
+            raise RuntimeError("Unexpected number of library archives")
+        for package in archives:
+            shutil.copyfile(package, target / package.name)
+        (target / "registry.toml").write_bytes(("format = 1\n\n" + "\n".join(records)).encode("utf-8"))
 
 
 if __name__ == "__main__":

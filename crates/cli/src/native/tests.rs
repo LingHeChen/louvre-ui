@@ -1,0 +1,188 @@
+use super::*;
+
+#[cfg(louvre_workers)]
+fn workers() -> Images {
+    ["sqlite", "regex"]
+        .into_iter()
+        .map(|name| {
+            let image = deps::bundled::package(name)
+                .unwrap()
+                .image(true)
+                .unwrap()
+                .unwrap();
+            (name.to_owned(), image)
+        })
+        .collect()
+}
+
+#[cfg(louvre_workers)]
+fn runtime(pool: &Pool, script: &str) -> louvre_ui::Result<louvre_ui::Runtime> {
+    let (sqlite, regex) = (
+        include_str!("../../../../extensions/sqlite/index.luau"),
+        include_str!("../../../../extensions/regex/index.luau"),
+    );
+    let bundle = louvre_ui::Bundle::new(
+        "main.luau",
+        [
+            ("main.luau".into(), script.into()),
+            ("sqlite.luau".into(), sqlite.into()),
+            ("regex.luau".into(), regex.into()),
+        ],
+    )?;
+    let host = pool.bind(Host::new())?;
+    pool.stage(&workers(), || host.load_bundle(bundle))
+}
+
+#[cfg(louvre_workers)]
+#[test]
+fn persistent_database_and_isolated_preview_have_separate_lifetimes() {
+    let root = tempfile::tempdir().unwrap();
+    let open = r#"local s=require("./sqlite")
+        local db=s.open("orders.db")
+        db:execute("CREATE TABLE IF NOT EXISTS sample(v TEXT)")
+        local seen=#db:query("SELECT * FROM sample")
+        db:execute("INSERT INTO sample VALUES (?)",{"茶,花"})
+        assert(not pcall(db.execute, db, "ATTACH DATABASE ':memory:' AS other"))
+        assert(not pcall(db.query, db, "DELETE FROM sample"))
+        assert(not pcall(s.open, "../wrong.db"))
+        assert(db:close())
+        return require("ui").Text{id="n",text=tostring(seen)}"#;
+    for n in ["0", "1"] {
+        let pool = Pool {
+            data: Some(root.path().to_path_buf()),
+            ..Default::default()
+        };
+        let rt = runtime(&pool, open).unwrap();
+        assert_eq!(rt.frame().find("n").unwrap().text, n);
+        rt.unmount().unwrap();
+    }
+    let preview = runtime(&Pool::default(), open).unwrap();
+    assert_eq!(preview.frame().find("n").unwrap().text, "0");
+    preview.unmount().unwrap();
+}
+
+#[cfg(louvre_workers)]
+#[test]
+fn async_queries_dispatch_real_results_and_errors_on_the_ui_thread() {
+    let pool = Pool::default();
+    let mut app = runtime(
+        &pool,
+        r#"
+        local db=require("./sqlite").open()
+        local regex=require("./regex")
+        local ui=require("ui")
+        assert(regex.find("^A", "BBB") == nil)
+        assert(regex.find(".*", "") == "")
+        local result=ui.state("wait")
+        return ui.component{key="async",onMount=function()
+            db:queryAsync("read", "SELECT ? AS value", {"ORD-512"},function(rows,err)
+                assert(not err)
+                regex.findAsync("match","[0-9]+",rows[1].value,function(id,err2)
+                    assert(not err2)
+                    db:queryAsync("fail","SELECT * FROM missing",nil,function(_,problem)
+                        assert(problem)
+                        regex.findAsync("no-match", "^A", "BBB", function(nothing,lastErr)
+                            assert(nothing==nil and lastErr==nil)
+                            result:set(id)
+                        end)
+                    end)
+                end)
+            end)
+        end,render=function() return ui.Text{id="id",text=result} end}
+    "#,
+    )
+    .unwrap();
+    let started = Instant::now();
+    while app.frame().find("id").unwrap().text != "512"
+        && started.elapsed() < Duration::from_secs(12)
+    {
+        std::thread::sleep(Duration::from_millis(4));
+        app.poll().unwrap();
+    }
+    assert_eq!(app.frame().find("id").unwrap().text, "512");
+    assert_eq!(app.pending_tasks(), 0);
+    app.unmount().unwrap();
+}
+
+#[cfg(louvre_workers)]
+#[test]
+fn staging_keeps_old_clients_on_error_and_releases_removed_workers() {
+    let pool = Pool::default();
+    pool.stage(&workers(), || Ok::<_, ()>(())).unwrap();
+    let call = || Invocation {
+        package: "regex".into(),
+        method: "is_match".into(),
+        params: serde_json::json!({"pattern":"^abc$","text":"abc"}),
+    };
+    assert_eq!(pool.invoke(call(), None).unwrap(), true);
+    let id = || {
+        pool.clients.read().unwrap()["regex"]
+            .worker
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .child
+            .id()
+    };
+    let current = id();
+    let mut next = workers();
+    next.remove("regex");
+    let failed: Result<()> = pool.stage(&next, || {
+        assert!(pool.invoke(call(), None).is_err());
+        Err("candidate failed".into())
+    });
+    assert!(failed.is_err());
+    assert_eq!(id(), current);
+    pool.stage(&workers(), || Ok::<_, ()>(())).unwrap();
+    assert_eq!(id(), current);
+    let dir = pool.clients.read().unwrap()["regex"]
+        .worker
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        ._private
+        .path()
+        .to_path_buf();
+    pool.stage(&next, || Ok::<_, ()>(())).unwrap();
+    assert!(!dir.exists());
+    assert!(pool.invoke(call(), None).is_err());
+}
+
+#[cfg(unix)]
+fn fake(script: &str) -> Client {
+    Client {
+        data: None,
+        image: Image {
+            program: Program::External(B64.encode(format!("#!/bin/sh\nread -r input\n{script}\n"))),
+            methods: BTreeSet::from(["get".into()]),
+        },
+        worker: Mutex::default(),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn wrong_ids_exits_malformed_replies_and_stalled_workers_are_retired() {
+    let call = || Invocation {
+        package: "fake".into(),
+        method: "get".into(),
+        params: Value::Null,
+    };
+    for script in [
+        "exit 3",
+        "echo garbage",
+        r#"echo '{"protocol":1,"id":999,"outcome":{"ok":1}}'"#,
+        "exec /bin/sleep 30",
+    ] {
+        let client = fake(script);
+        let start = Instant::now();
+        let err = client.call(call(), None).unwrap_err();
+        if script.contains("sleep") {
+            assert!(err.to_string().contains("timed out"), "{err}");
+        }
+        assert!(start.elapsed() < Duration::from_secs(10));
+        assert!(client.worker.lock().unwrap().is_none());
+    }
+}

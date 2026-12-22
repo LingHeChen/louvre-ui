@@ -16,11 +16,11 @@ native = false
 [packages.regex]
 version = "1.0.0"
 source = "bundled"
-sha256 = "7fe13cbb3b601bcc049dbb1e94cd9f44cccf1f5784ea5e58fe2fb591f04c0b3c"
+sha256 = "7a9f7906888f6972739a674255d03064ad10164049eb0c8ce6920160b96687f0"
 native = true
 
 [packages.sqlite]
 version = "1.0.0"
 source = "bundled"
-sha256 = "cd13fe9140809b519903f77f8cfe69cf3498959ea65dae02707a559175d71153"
+sha256 = "bb8d23a1ba3634de8e89286be74b4760ca8abb70b11809c8f18014e2f7fd7f81"
 native = true

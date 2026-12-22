@@ -5,6 +5,7 @@ use super::{
     fail,
     manifest::{self, Package},
 };
+pub(crate) mod analysis;
 #[cfg(test)]
 mod tests;
 use louvre_plugins::{API_VERSION, Plan, Plugin, Registry};
@@ -240,7 +241,7 @@ impl Project {
     pub fn check(&self, root: &Path, types: bool) -> Result<()> {
         self.app.check_syntax()?;
         if types {
-            analyze(root, &self.app)?;
+            analyze_packages(root, &self.app, &self.installed)?;
         }
         for id in self.plugins.order() {
             let plugin = self
@@ -264,9 +265,17 @@ impl Project {
 }
 
 pub(super) fn analyze(root: &Path, bundle: &Bundle) -> Result<()> {
+    analyze_packages(root, bundle, &crate::deps::Installed::default())
+}
+
+fn analyze_packages(
+    root: &Path,
+    bundle: &Bundle,
+    installed: &crate::deps::Installed,
+) -> Result<()> {
     // Luau resolves a sibling "notes.luau" before the "notes/" directory.
     // Analyze standalone files and shadowed default projects in isolation.
-    // A hand-written .luaurc stays in its own folder to retain custom aliases.
+    // Without packages, keep custom editor aliases in the original workspace.
     let standalone = is_script(root);
     let shadowed = if standalone {
         false
@@ -276,7 +285,11 @@ pub(super) fn analyze(root: &Path, bundle: &Bundle) -> Result<()> {
         PathBuf::from(sibling).is_file()
     };
     let temp;
-    let working = if standalone || (shadowed && generated_config(root)?) {
+    let working = if !bundle.imports().is_empty() {
+        temp = tempfile::tempdir()?;
+        analysis::mirror(temp.path(), bundle, installed)?;
+        temp.path()
+    } else if standalone || (shadowed && generated_config(root)?) {
         temp = tempfile::tempdir()?;
         sdk(temp.path())?;
         for (name, source) in bundle.files() {
@@ -291,7 +304,13 @@ pub(super) fn analyze(root: &Path, bundle: &Bundle) -> Result<()> {
     let exe = std::env::var_os("LUAU_ANALYZE").unwrap_or_else(|| "luau-analyze".into());
     let status = Command::new(exe)
         .current_dir(working)
-        .args(bundle.files().keys().map(|file| Path::new(".").join(file)))
+        .args(
+            bundle
+                .files()
+                .keys()
+                .filter(|file| bundle.imports().is_empty() || file.starts_with("src/"))
+                .map(|file| Path::new(".").join(file)),
+        )
         .status()
         .map_err(|e| {
             fail(
@@ -334,6 +353,7 @@ pub(super) fn scaffold(root: &Path) -> Result<()> {
 }
 
 const SDK_ALIAS: &str = "./.louvre-ui";
+const PKG_ALIAS: &str = "./.louvre/types";
 // Only upgrade the exact default file produced by the previous scaffolder.
 // Custom aliases and other editor settings stay under the user's control.
 const PREVIOUS_SDK_CONFIG: &str = r#"{"aliases":{"sdk":"./.luau-ui"}}"#;
@@ -344,15 +364,22 @@ fn generated_config(root: &Path) -> Result<bool> {
         return Ok(true);
     }
     let text = read(&path, 65536)?;
-    Ok(serde_json::from_str::<serde_json::Value>(&text).ok()
-        == Some(serde_json::json!({"aliases":{"sdk": SDK_ALIAS}})))
+    let parsed = serde_json::from_str::<serde_json::Value>(&text).ok();
+    Ok(
+        parsed == Some(serde_json::json!({"aliases":{"sdk":SDK_ALIAS}}))
+            || parsed == Some(serde_json::json!({"aliases":{"sdk":SDK_ALIAS,"pkg":PKG_ALIAS}})),
+    )
 }
 
 pub(super) fn sdk(root: &Path) -> Result<()> {
     directory(root)?;
     let rc = root.join(".luaurc");
     let existing = rc.try_exists()?.then(|| read(&rc, 65536)).transpose()?;
-    let upgrade = existing.as_deref().map(str::trim) == Some(PREVIOUS_SDK_CONFIG);
+    let upgrade = existing.as_deref().map(str::trim) == Some(PREVIOUS_SDK_CONFIG)
+        || existing
+            .as_ref()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+            == Some(serde_json::json!({"aliases":{"sdk":SDK_ALIAS}}));
     if let Some(text) = &existing
         && !upgrade
     {
@@ -392,7 +419,7 @@ pub(super) fn sdk(root: &Path) -> Result<()> {
     }
     // Install the alias last, after validating and writing both SDK files.
     if existing.is_none() || upgrade {
-        let config = serde_json::json!({"aliases": {"sdk": SDK_ALIAS}});
+        let config = serde_json::json!({"aliases": {"sdk": SDK_ALIAS, "pkg":PKG_ALIAS}});
         let mut file = tempfile::NamedTempFile::new_in(root)?;
         writeln!(file, "{config}")?;
         if let Some(before) = existing {

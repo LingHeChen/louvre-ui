@@ -51,7 +51,13 @@ fn safe_path(path: &str) -> Result<()> {
     if path.len() > 220
         || path.contains(['\\', ':'])
         || path.chars().any(char::is_control)
-        || path.split('/').any(|p| matches!(p, "" | "." | ".."))
+        || path.split('/').any(|part| {
+            let stem = part.split('.').next().unwrap_or("").to_ascii_lowercase();
+            part.is_empty()
+                || part.ends_with([' ', '.'])
+                || part.contains(['<', '>', '"', '|', '?', '*'])
+                || super::reserved_device(&stem)
+        })
     {
         return Err(format!("invalid package path {path:?}").into());
     }

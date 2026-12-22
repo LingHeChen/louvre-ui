@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 mode=${1:---desktop}
 case "$mode" in
-    --core) set -- -p louvre-ui -p louvre-plugins -p louvre-cli -p louvre-demos ;;
+    --core) set -- -p louvre-native -p louvre-sqlite -p louvre-regex -p louvre-csv -p louvre-ui -p louvre-plugins -p louvre-cli -p louvre-demos ;;
     --desktop) set -- --workspace --all-features ;;
     *) echo "usage: scripts/check.sh [--core|--desktop]" >&2; exit 2 ;;
 esac

@@ -108,10 +108,19 @@ impl Lock {
     }
 }
 
+fn reserved_device(name: &str) -> bool {
+    matches!(name, "con" | "nul" | "aux" | "prn" | "conin$" | "conout$")
+        || matches!(
+            name.as_bytes(),
+            [b'c', b'o', b'm', b'1'..=b'9'] | [b'l', b'p', b't', b'1'..=b'9']
+        )
+}
+
 pub(crate) fn ensure_name(name: &str) -> Result<()> {
     if name.is_empty()
         || name.len() > 64
-        || matches!(name, "ui" | "host" | "con" | "nul" | "aux" | "prn")
+        || matches!(name, "ui" | "host")
+        || reserved_device(name)
         || !name.as_bytes()[0].is_ascii_lowercase()
         || !name
             .bytes()

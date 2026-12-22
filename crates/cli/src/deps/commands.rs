@@ -16,6 +16,7 @@ struct Options {
     name: Option<String>,
     root: Option<PathBuf>,
     registry: Option<String>,
+    sha256: Option<String>,
     path: Option<String>,
     native: bool,
     allow_native: bool,
@@ -37,6 +38,11 @@ fn parse(cmd: &str, mut args: impl Iterator<Item = OsString>) -> Result<Options>
         };
         match arg {
             "--project" if opt.root.is_none() => opt.root = Some(value()?.into()),
+            "--sha256" if cmd == "add" && opt.sha256.is_none() => {
+                let digest = value()?;
+                super::check_digest(&digest)?;
+                opt.sha256 = Some(digest);
+            }
             "--native" if cmd == "add" && !opt.native => opt.native = true,
             "--path" if cmd == "add" && opt.path.is_none() && opt.registry.is_none() => {
                 opt.path = Some(value()?)
@@ -70,18 +76,26 @@ fn parse(cmd: &str, mut args: impl Iterator<Item = OsString>) -> Result<Options>
     Ok(opt)
 }
 
+fn regular_file(file: &Path) -> Result<Option<fs::Metadata>> {
+    match file.symlink_metadata() {
+        Ok(attr) if attr.is_file() => Ok(Some(attr)),
+        Ok(_) => Err(fail(file, "refusing to replace special file")),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(fail(file, err)),
+    }
+}
+
 fn persist(file: &Path, bytes: &[u8]) -> Result<()> {
     let parent = file
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    if let Ok(attr) = file.symlink_metadata()
-        && !attr.is_file()
-    {
-        return Err(fail(file, "refusing to replace special file"));
-    }
+    let previous = regular_file(file)?;
     let mut staged = tempfile::NamedTempFile::new_in(parent)?;
     staged.write_all(bytes)?;
+    if let Some(attr) = previous {
+        staged.as_file().set_permissions(attr.permissions())?;
+    }
     staged.as_file().sync_all()?;
     staged.persist(file).map_err(|e| fail(file, e))?;
     Ok(())
@@ -191,17 +205,28 @@ fn stage(root: &Path, graph: &Graph, opts: &Options) -> Result<()> {
         if !path.try_exists()? || super::cached(root, &p.pin.sha256)?.is_none() {
             persist(&path, &p.bytes)?;
         }
-        let stub = p
-            .archive
-            .types
-            .as_ref()
-            .unwrap_or(&p.archive.files[&p.archive.manifest.entry]);
-        persist(&types.join(format!("{name}.luau")), stub.as_bytes())?;
+        let pkg = &p.archive;
+        let definitions = project::analysis::definitions(
+            name,
+            &pkg.manifest.entry,
+            pkg.types.as_deref(),
+            pkg.files.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+            &pkg.manifest.dependencies,
+        )?;
+        for (relative, text) in definitions {
+            let mut path = types.clone();
+            for part in relative.split('/') {
+                folder(&path)?;
+                path.push(part);
+            }
+            persist(&path, text.as_bytes())?;
+        }
         if let Some(approval) = p.approval()?
             && p.trusted().is_err()
         {
             let dir = approval.parent().ok_or("no approval directory")?;
             fs::create_dir_all(dir)?;
+            project::directory(dir)?;
             persist(&approval, p.pin.sha256.as_bytes())?;
             eprintln!("Trusted native package {name} at {}", p.pin.sha256);
         }
@@ -281,7 +306,17 @@ pub(crate) fn run(cmd: &str, args: impl Iterator<Item = OsString>) -> Result<()>
     if cmd == "add"
         && let Some(pkg) = name.as_deref()
     {
-        edit(&mut doc, cmd, &opts, Some(&lock.packages[pkg].version))?;
+        let pin = &lock.packages[pkg];
+        if let Some(expected) = &opts.sha256
+            && *expected != pin.sha256
+        {
+            return Err(format!(
+                "checksum mismatch for {pkg}, expected {expected}, got {}",
+                pin.sha256
+            )
+            .into());
+        }
+        edit(&mut doc, cmd, &opts, Some(&pin.version))?;
         config = toml::from_str::<Manifest>(&doc.to_string())?;
         solve::validate(&config, &graph)?;
         lock.manifest_sha256 = Lock::fingerprint(&config)?;
@@ -293,11 +328,13 @@ pub(crate) fn run(cmd: &str, args: impl Iterator<Item = OsString>) -> Result<()>
     }
     let cache = root.join(CACHE);
     folder(&cache)?;
+    let guard_path = cache.join("install.lock");
+    regular_file(&guard_path)?;
     let guard = fs::OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
-        .open(cache.join("install.lock"))?;
+        .open(guard_path)?;
     guard
         .try_lock()
         .map_err(|_| "another install is in progress")?;

@@ -81,7 +81,9 @@ def adapt_links(root, version):
 def main():
     args = argparse.ArgumentParser()
     args.add_argument("binary", type=Path)
-    binary = args.parse_args().binary.resolve(strict=True)
+    args.add_argument("--registry", type=Path, help="Exercise package installation from the extracted download")
+    parsed = args.parse_args()
+    binary = parsed.binary.resolve(strict=True)
     version = subprocess.check_output([binary, "--version"], text=True).strip().split()
     if len(version) != 2 or version[0] != "louvre-ui":
         raise SystemExit("Unrecognized CLI")
@@ -136,6 +138,10 @@ def main():
                                           "--", "--json"], cwd=installed, timeout=60)
         if len(json.loads(report)["modules"]) != 3:
             raise SystemExit("Archive is missing workbench plugins")
+        if parsed.registry:
+            subprocess.run([sys.executable, "-B", ROOT / "scripts/smoke_packages.py", bin_path,
+                            parsed.registry.resolve(strict=True), "--example", installed / "examples/package-lab"],
+                           cwd=installed, check=True, timeout=240)
         print(archive.name, archive.stat().st_size, "bytes. Extracted CLI and examples OK.")
 
 

@@ -4,7 +4,11 @@ use std::{env, fs, io::Write, path::PathBuf};
 fn main() {
     println!("cargo:rerun-if-env-changed=LOUVRE_NATIVE_DIR");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rustc-check-cfg=cfg(louvre_workers)");
     let folder = env::var_os("LOUVRE_NATIVE_DIR").map(PathBuf::from);
+    if folder.is_some() {
+        println!("cargo:rustc-cfg=louvre_workers");
+    }
     for name in ["sqlite", "regex"] {
         let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join(format!("{name}.z"));
         let mut compressed = Vec::new();

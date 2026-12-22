@@ -48,11 +48,11 @@ Project commands
   louvre-ui script NAME [--project DIR] [-- ARGS...] Force script lookup
 
 Project dependencies
-  louvre-ui add NAME[@RANGE] [--native] [--path DIR|--registry INDEX]
-  louvre-ui install [--locked] [--offline] [--allow-native]
+  louvre-ui add NAME[@RANGE] [--native] [--path DIR|FILE.lvpk | --registry INDEX] [--sha256 HEX]
+  louvre-ui install [DIR] [--locked] [--offline] [--allow-native]
   louvre-ui update [NAME] [--allow-native]          Refresh compatible dependency pins
   louvre-ui remove NAME                             Remove a direct dependency
-  louvre-ui list                                    List locked packages and checksums
+  louvre-ui list [DIR]                              List locked packages and checksums
   louvre-ui pack DIR [-o FILE.lvpk]                 Build a distributable library archive
   Use --project DIR to select another project. Bundled libraries: json, classic,
   sqlite and regex. Native workers are trusted local programs.

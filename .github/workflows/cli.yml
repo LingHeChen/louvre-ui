@@ -22,13 +22,15 @@ env:
 jobs:
   worker:
     name: Build CSV / ${{ matrix.platform }}
-    runs-on: ${{ matrix.os }}
+    # Build the small pure-Rust worker with the macOS SDK on Intel too.
+    # A delayed arm64 desktop runner must not block the other platforms.
+    runs-on: ${{ matrix.worker_os || matrix.os }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix: &platforms
         include:
-          - {os: macos-15, target: aarch64-apple-darwin, platform: macos-arm64}
+          - {os: macos-26, worker_os: macos-15-intel, target: aarch64-apple-darwin, platform: macos-arm64}
           - {os: macos-15-intel, target: x86_64-apple-darwin, platform: macos-x64}
           - {os: windows-2025, target: x86_64-pc-windows-msvc, platform: windows-x64}
           - {os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, platform: linux-x64}
@@ -40,6 +42,7 @@ jobs:
         shell: bash
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustup target add "${{ matrix.target }}"
           cargo build --locked --release --target ${{ matrix.target }} -p louvre-csv
           mkdir workers
           if [ "$RUNNER_OS" = Windows ]; then ext=.exe; else ext=; fi
@@ -52,7 +55,7 @@ jobs:
           retention-days: 7
 
   registry:
-    name: Assemble portable CSV registry
+    name: Assemble portable Rust and Lua registry
     runs-on: ubuntu-24.04
     needs: worker
     timeout-minutes: 25
@@ -64,7 +67,7 @@ jobs:
         with:
           pattern: worker-*
           path: workers
-      - name: Create one archive for all four targets
+      - name: Create a single package index for all four targets
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           cargo build --locked -p louvre-cli
@@ -108,7 +111,10 @@ jobs:
             export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
             echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           fi
-          xcrun -sdk macosx metal --version
+          if ! xcrun -sdk macosx metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+            xcrun -sdk macosx metal --version
+          fi
       - name: Verify native toolchain
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
@@ -176,9 +182,9 @@ jobs:
               ;;
           esac
           if [ "$RUNNER_OS" = Windows ]; then
-            python -B scripts/cli_dist.py "$cli"
+            python -B scripts/cli_dist.py "$cli" --registry registry
           else
-            python3 -B scripts/cli_dist.py "$cli"
+            python3 -B scripts/cli_dist.py "$cli" --registry registry
           fi
       - name: Upload verified CLI
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
