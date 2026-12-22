@@ -99,6 +99,22 @@ struct Worker {
     next: u64,
 }
 
+/// A concurrent fork can briefly inherit a writable descriptor for a
+/// freshly extracted executable, even when close-on-exec is set. Retry
+/// ETXTBSY only: a failed spawn has not delivered a request to any worker.
+fn spawn_worker<T>(mut spawn: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut delay = 2;
+    loop {
+        match spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && delay <= 256 => {
+                std::thread::sleep(Duration::from_millis(delay));
+                delay *= 2;
+            }
+            result => return result,
+        }
+    }
+}
+
 impl Worker {
     fn start(image: &Image, persistent: Option<&PathBuf>) -> Result<Self> {
         let private = tempfile::Builder::new().prefix("louvre-rpc-").tempdir()?;
@@ -140,7 +156,7 @@ impl Worker {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x08000000);
         }
-        let mut child = cmd.spawn()?;
+        let mut child = spawn_worker(|| cmd.spawn())?;
         let mut stdin = child.stdin.take().expect("piped worker input");
         let mut stdout = BufReader::new(child.stdout.take().expect("piped worker output"));
         let (send, inbox) = mpsc::channel::<Vec<u8>>();

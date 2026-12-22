@@ -222,3 +222,79 @@ fn a_revoked_client_cannot_reuse_an_existing_process_or_embed_dev_paths() {
     );
     assert!(client.worker.lock().unwrap().is_none());
 }
+
+#[test]
+fn startup_only_retries_transient_executable_locks() {
+    use std::io::ErrorKind;
+    let mut attempts = 0;
+    let success = spawn_worker(|| {
+        attempts += 1;
+        if attempts <= 3 {
+            Err(ErrorKind::ExecutableFileBusy.into())
+        } else {
+            Ok(17)
+        }
+    })
+    .unwrap();
+    assert_eq!((success, attempts), (17, 4));
+    attempts = 0;
+    let fail: std::io::Result<()> = spawn_worker(|| {
+        attempts += 1;
+        Err(ErrorKind::PermissionDenied.into())
+    });
+    assert_eq!(fail.unwrap_err().kind(), ErrorKind::PermissionDenied);
+    assert_eq!(attempts, 1);
+}
+
+#[cfg(louvre_workers)]
+#[test]
+fn independent_pools_start_workers_in_parallel() {
+    let gate = std::sync::Barrier::new(6);
+    std::thread::scope(|scope| {
+        for _ in 0..6 {
+            scope.spawn(|| {
+                let pool = Pool::default();
+                let mut extensions = workers();
+                extensions.remove("sqlite");
+                pool.stage(&extensions, || Ok::<_, ()>(())).unwrap();
+                gate.wait();
+                for n in 0..3 {
+                    let args = Invocation {
+                        package: "regex".into(),
+                        method: "is_match".into(),
+                        params: serde_json::json!({"pattern": r"^ORD-\d+$", "text": format!("ORD-{n}")}),
+                    };
+                    assert_eq!(pool.invoke(args, None).unwrap(), true);
+                    pool.stage(&Images::default(), || Ok::<_, ()>(())).unwrap();
+                    pool.stage(&extensions, || Ok::<_, ()>(())).unwrap();
+                }
+            });
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_starts_an_executable_after_the_writer_closes() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("worker");
+    fs::write(&exe, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut writer = Some(fs::OpenOptions::new().write(true).open(&exe).unwrap());
+    let mut attempts = 0;
+    let mut cmd = Command::new(exe);
+    let mut child = spawn_worker(|| {
+        attempts += 1;
+        let result = cmd.spawn();
+        drop(writer.take());
+        result
+    })
+    .unwrap();
+    assert!(child.wait().unwrap().success());
+    assert!(
+        attempts >= 2,
+        "Linux must refuse the first exec while the file is writable"
+    );
+}

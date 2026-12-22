@@ -201,7 +201,9 @@ impl Solver<'_> {
                     artifact: None,
                 };
                 if pin.native != need.native {
-                    return Err(format!("wrong package kind for {name}, native dependencies require --native or [native-dependencies]").into());
+                    return Err(format!(
+                        "wrong package kind for {name}, native dependencies require --native or [native-dependencies]"
+                    ).into());
                 }
                 if !need.accepts(&pin) {
                     return Err(format!(

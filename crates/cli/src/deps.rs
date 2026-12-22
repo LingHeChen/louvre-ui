@@ -235,7 +235,10 @@ impl Selected {
         if let Some(path) = self.pin.approval()?
             && !native::approved(&path)
         {
-            return Err(format!("unapproved native executable in {} ({}). Review the package, then run louvre-ui install --allow-native",self.archive.manifest.name,self.pin.sha256).into());
+            return Err(format!(
+                "unapproved native executable in {} ({}). Review the package, then run louvre-ui install --allow-native",
+                self.archive.manifest.name, self.pin.sha256
+            ).into());
         }
         Ok(())
     }

@@ -107,6 +107,9 @@ jobs:
       - name: Select Xcode with Metal
         if: runner.os == 'macOS'
         run: |
+          # Keep build-time proc macros loadable on newer macOS linkers.
+          # The shipping executables still use profile.release.strip.
+          echo "CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP=none" >> "$GITHUB_ENV"
           if [ -d /Applications/Xcode_16.4.app ]; then
             export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
             echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
