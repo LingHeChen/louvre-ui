@@ -6,8 +6,8 @@ local state = require("state")
 local task = require("task")
 
 local url = assert(env.get("API_URL"))
-local status = state.new("点击刷新，获取 GitHub 仓库信息")
-local detail = state.new("LingHeChen / louvre-ui")
+local status = state.new("点击刷新，读取一份公开的幻灯片目录")
+local detail = state.new("httpbin.org / json")
 local loading = state.new(false)
 local current: task.Task<nil>? = nil
 
@@ -24,10 +24,10 @@ local function refresh()
         local ok, message = pcall(function()
             local res = await(http.get(url, {timeout=10000, headers={Accept="application/json"}}))
             assert(res.ok, "HTTP " .. tostring(res.status))
-            local repo = res.json()
-            detail:set(repo.full_name)
-            status:set(string.format("%d 颗星    ·    %d 次派生    ·    主分支 %s",
-                repo.stargazers_count, repo.forks_count, repo.default_branch))
+            local deck = res.json().slideshow
+            detail:set(deck.title)
+            status:set(string.format("%s    ·    %d 页    ·    HTTP %d    ·    %d 字节",
+                deck.author, #deck.slides, res.status, res.size))
         end)
         if not ok then status:set("请求失败  " .. tostring(message)) end
         loading:set(false)
@@ -35,11 +35,11 @@ local function refresh()
 end
 
 return ui.app {
-    title="仓库动态 · Louvre UI", width=560, height=270,
+    title="异步请求 · Louvre UI", width=560, height=270,
     root=ui.Column {style={grow=true,padding=30,gap=16,background="#F3F5F7"},
         ui.Row {style={align_items="center",gap=9},
             ui.Div {style={width=8,height=8,border_radius=4,background="#248973"}},
-            ui.Text {"GITHUB   /   仓库动态",style={font_size=12,color="#52616B",font_weight=600}},
+            ui.Text {"HTTPS   /   幻灯片目录",style={font_size=12,color="#52616B",font_weight=600}},
             ui.Spacer(),
             ui.Button {id="refresh",shortcut="mod+r",onClick=refresh,
                 text=ui.binding(function() return if loading:get() then "取消" else "刷新" end),

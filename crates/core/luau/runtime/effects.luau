@@ -5,12 +5,18 @@ type Fn = () -> ()
 return function(scope: any, state: any)
     local watchers: {any} = {}
     local dirty = false
-    local function observe(source: ()->any, run: (any,any)->(), immediate: boolean): Fn
+    local function observe(source: ()->any, run: (any,any)->(), immediate: boolean, cleanup: Fn?): Fn
         assert(type(source)=="function" and type(run)=="function","expected source and callback")
         local w: any = {source=state.computed(source),id=scope.id(),active=true}
+        if not immediate then
+            w.value=w.source:get()
+            w.initialized=true
+        end
+        local detach: Fn?=if cleanup then scope.beforeRelease(cleanup) else nil
         local function remove()
             if w.active then
                 w.active=false
+                if detach then detach() end
                 w.source:dispose()
                 dirty=true
             end
@@ -33,26 +39,33 @@ return function(scope: any, state: any)
             if not w.active or w.stopping then return end
             w.stopping=true
             scope.stage(function() w.remove(); remove() end,function() w.stopping=false end)
+            if cleanup then scope.scoped(w.id,cleanup) end
         end
     end
     function state.watch(input: any, fn: (any,any)->(), immediate: boolean?): Fn
         local getter: any = if type(input)=="function" then input else function() return input:get() end
         -- Capture the value at subscription time so a second write in the
         -- registering transaction is visible even for a non-immediate watch.
-        if not immediate then
-            local initial=getter()
-            local off=observe(getter,fn,false)
-            local w=watchers[#watchers]
-            w.value, w.initialized = initial,true
-            return off
-        end
-        return observe(getter,fn,true)
+        return observe(getter,fn,immediate==true,nil)
     end
-    function state.effect(fn: Fn): Fn
+    function state.effect(fn: ()->...any): Fn
+        local dispose: Fn?=nil
+        local function cleanup()
+            local previous=dispose
+            if previous then
+                dispose=nil
+                scope.stage(nil,function() dispose=previous end)
+                state.untrack(previous)
+            end
+        end
         return observe(function()
-            fn()
+            cleanup()
+            local nextCleanup=fn()
+            assert(nextCleanup==nil or type(nextCleanup)=="function","effect must return a cleanup function or nil")
+            dispose=nextCleanup
+            scope.stage(nil,function() dispose=nil end)
             return {}
-        end,function() end,true)
+        end,function() end,true,cleanup)
     end
     local function flush(): boolean
         if dirty then

@@ -6,7 +6,8 @@ export type Computed<T> = ui.Computed<T>
 type API = {
     new: typeof(ui.state), computed: typeof(ui.computed), memo: typeof(ui.memo),
     batch: typeof(ui.batch), invalidate: typeof(ui.invalidate), dispose: typeof(ui.dispose),
-    effect: (() -> ()) -> (() -> ()),
+    untrack: <T>(()->T)->T,
+    effect: ((() -> ()) | (() -> (()->()))) -> (() -> ()),
     watch: <T>(State<T> | Computed<T> | (() -> T), (T,T?) -> (), boolean?) -> (() -> ()),
 }
 return (nil :: any) :: API

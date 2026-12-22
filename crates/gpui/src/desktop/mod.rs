@@ -62,9 +62,29 @@ impl DesktopHandle {
     }
 }
 
-pub(super) type Windows = Rc<RefCell<BTreeMap<String, DesktopHandle>>>;
+pub(super) type Windows = Rc<RefCell<BTreeMap<String, (DesktopHandle, gpui::WindowHandle<View>)>>>;
+
+/// A child keeps its own VM, entry point and window handle. The caller can
+/// choose to close a stale child when retaining its old host would be unsafe.
+type ApplyChild = dyn Fn(&mut Runtime, DesktopHandle) -> Result<Option<Error>>;
+pub struct ChildRefresh {
+    apply: Box<ApplyChild>,
+    close_on_error: bool,
+}
+impl ChildRefresh {
+    pub fn new(
+        close_on_error: bool,
+        apply: impl Fn(&mut Runtime, DesktopHandle) -> Result<Option<Error>> + 'static,
+    ) -> Self {
+        Self {
+            apply: Box::new(apply),
+            close_on_error,
+        }
+    }
+}
 pub(super) struct Services {
     pub title: Option<String>,
+    pub applied_title: String,
     id: String,
     handle: DesktopHandle,
     windows: Windows,
@@ -80,8 +100,11 @@ impl Services {
         let id = desktop.id.clone();
         let handle = desktop.handle();
         let windows = desktop.windows.clone();
-        windows.borrow_mut().insert(id.clone(), handle.clone());
-        if runtime.accepts_event(TOPIC) {
+        let native = gpui::WindowHandle::<View>::new(window.window_handle().window_id());
+        windows
+            .borrow_mut()
+            .insert(id.clone(), (handle.clone(), native));
+        if desktop.inspector || runtime.accepts_event(TOPIC) {
             cx.observe_window_bounds(window, |view, win, _| {
                 view.services
                     .handle
@@ -103,6 +126,10 @@ impl Services {
         }
         Self {
             title: desktop.title.clone(),
+            applied_title: desktop
+                .title
+                .clone()
+                .unwrap_or_else(|| runtime.frame().title.clone()),
             id,
             handle,
             windows,
@@ -115,7 +142,7 @@ impl Drop for Services {
         self.handle.0.close();
         let mut group = self.windows.borrow_mut();
         group.remove(&self.id);
-        for peer in group.values() {
+        for (peer, _) in group.values() {
             peer.signal(json!({"kind":"closed","value":self.id}));
         }
     }
@@ -130,6 +157,55 @@ fn text<'a>(req: &'a Value, key: &str) -> Result<&'a str> {
         .ok_or_else(|| error(format!("invalid {key}")))
 }
 impl View {
+    pub(super) fn finish_reload(
+        &mut self,
+        outcome: Result<Option<Error>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.inspector.is_some() {
+            self.reload_error = outcome.as_ref().err().map(ToString::to_string);
+        }
+        if outcome.is_ok() {
+            if self.services.id == "main" {
+                self.services.title = None;
+            }
+            let title = self
+                .services
+                .title
+                .as_ref()
+                .unwrap_or(&self.runtime.frame().title);
+            if title != &self.services.applied_title {
+                window.set_window_title(title);
+                self.services.applied_title = title.clone();
+            }
+        }
+        self.refresh(outcome.unwrap_or_else(Some), cx);
+    }
+
+    pub(super) fn refresh_children(&self, refresh: ChildRefresh, cx: &mut Context<Self>) {
+        // Never borrow the registry over an update. A failed reload can
+        // synchronously dispose the window and unregister its handle.
+        let peers: Vec<_> = self
+            .services
+            .windows
+            .borrow()
+            .iter()
+            .filter(|(id, _)| *id != &self.services.id)
+            .map(|(_, entry)| entry.clone())
+            .collect();
+        for (handle, native) in peers {
+            let _ = native.update(cx, |view, window, cx| {
+                let result = (refresh.apply)(&mut view.runtime, handle);
+                let close = refresh.close_on_error && result.is_err();
+                view.finish_reload(result, window, cx);
+                if close {
+                    window.remove_window();
+                }
+            });
+        }
+    }
+
     pub(super) fn signal(&mut self, payload: Value, cx: &mut Context<Self>) {
         if !self.runtime.accepts_event(TOPIC) {
             return;
@@ -158,7 +234,12 @@ impl View {
             && let Some(id) = req.get("target").and_then(Value::as_str)
             && id != self.services.id
         {
-            let target = self.services.windows.borrow().get(id).cloned();
+            let target = self
+                .services
+                .windows
+                .borrow()
+                .get(id)
+                .map(|(handle, _)| handle.clone());
             return if let Some(target) = target {
                 target.request(call)
             } else {

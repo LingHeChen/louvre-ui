@@ -2,10 +2,12 @@
 import CoreGraphics
 import Foundation
 
-guard CommandLine.arguments.count == 2, let pid = Int32(CommandLine.arguments[1]) else { exit(2) }
+guard (2...3).contains(CommandLine.arguments.count),
+      let pid = Int32(CommandLine.arguments[1]) else { exit(2) }
+let minimum = CommandLine.arguments.count == 3 ? Int(CommandLine.arguments[2]) ?? 1 : 1
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                       kCGNullWindowID) as? [[String: Any]] ?? []
-let visible = list.contains { window in
+let visible = list.filter { window in
     guard window[kCGWindowOwnerPID as String] as? Int32 == pid,
           window[kCGWindowLayer as String] as? Int == 0,
           let bounds = window[kCGWindowBounds as String] as? [String: Any],
@@ -13,4 +15,4 @@ let visible = list.contains { window in
     else { return false }
     return width > 100 && height > 100
 }
-exit(visible ? 0 : 1)
+exit(visible.count >= minimum ? 0 : 1)

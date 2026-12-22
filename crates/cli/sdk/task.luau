@@ -10,6 +10,7 @@ type API = {
     status: (Task<any>)-> ("pending"|"fulfilled"|"rejected"|"cancelled"),
     cancel: (Task<any>) -> boolean, cancelled: ()->boolean, onCancel: (()->())->(),
     run: (string,any?) -> Task<any>,
+    wrap: (any,any?) -> (...any) -> Task<any>,
     fromCallback: <T>((string, (T?,string?)->()) -> ()) -> Task<T>,
     all: <T>({Task<T>}) -> Task<{T}>, race: <T>({Task<T>}) -> Task<T>,
     timeout: <T>(Task<T>, number)->Task<T>,

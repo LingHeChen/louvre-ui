@@ -287,3 +287,57 @@ fn permissions_and_previews_reject_before_any_connection() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn replacing_the_vm_closes_pending_http_and_stream_reads() -> Result<()> {
+    for is_stream in [false, true] {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}", listener.local_addr()?);
+        let tmp = tempfile::tempdir()?;
+        let code = if is_stream {
+            r#"local s=await(require("sse").connect("$URL"))
+               assert(await(s:next()).data=="first")
+               text:set("receiving")
+               await(s:next())"#
+        } else {
+            r#"await(require("http").get("$URL"))"#
+        };
+        let project = project(
+            tmp.path(),
+            &["sse", "http"],
+            std::slice::from_ref(&url),
+            &code.replace("$URL", &url),
+        )?;
+        let mut app = project.start_with(&Pool::for_test(&tmp.path().join("storage")))?;
+        let mut connection = accept(&listener)?;
+        let (headers, _) = request(&mut connection)?;
+        assert!(headers.starts_with("GET / "));
+        if is_stream {
+            connection.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: first\n\n")?;
+            let deadline = Instant::now() + WAIT;
+            while app.frame().root.text != "receiving" {
+                app.poll()?;
+                assert!(Instant::now() < deadline, "event did not arrive");
+                thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(app.resources().guards, 1);
+        }
+        assert!(app.pending_tasks() > 0);
+        app.reload(r#"return require("ui").Text{"replacement"}"#)?;
+        assert_eq!(app.resources().guards, 0);
+        assert_eq!(app.pending_tasks(), 0);
+        let mut buf = [0u8; 1];
+        match connection.read(&mut buf) {
+            Ok(0) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+                ) => {}
+            result => panic!("cancelled request still holds its socket: {result:?}"),
+        }
+        app.poll()?;
+        assert_eq!(app.frame().root.text, "replacement");
+    }
+    Ok(())
+}

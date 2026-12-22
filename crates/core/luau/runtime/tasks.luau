@@ -22,6 +22,7 @@ return function(scope: any, host: any, co: any)
     end
     local function detach(job: Record)
         job.remove()
+        if job.beforeRelease then (job.beforeRelease :: Fn)();job.beforeRelease=nil end
         if job.parent then job.parent.children[job] = nil; job.parent = nil end
         if job.unsubscribe then (job.unsubscribe :: Fn)(); job.unsubscribe = nil end
         job.thread, job.stop, job.waiting = nil, nil, nil
@@ -50,6 +51,7 @@ return function(scope: any, host: any, co: any)
             if done then done(job) end
         end
     end
+    local cancel: (Record, string) -> boolean
     local function finish(job: Record, ok: boolean, values: Values)
         if job.status ~= "pending" then return end
         if ok then
@@ -59,7 +61,10 @@ return function(scope: any, host: any, co: any)
             table.insert(errors,job)
         end
         detach(job)
-        for child in pairs(job.children) do (child :: Record).parent=nil end
+        for child in pairs(job.children) do
+            if not ok then cancel(child,"parent task failed") end
+            (child :: Record).parent=nil
+        end
         job.children = {}
         notify(job)
     end
@@ -74,7 +79,7 @@ return function(scope: any, host: any, co: any)
         assert(job.status ~= "pending" or job.owner == scope.id(),
             "pending task belongs to another component")
     end
-    local function cancel(job: Record, message: string): boolean
+    cancel = function(job: Record, message: string): boolean
         if job.status ~= "pending" then return false end
         checkOwner(job)
         job.status,job.error="cancelled",message
@@ -93,6 +98,11 @@ return function(scope: any, host: any, co: any)
     function tasks.onCancel(cleanup: Fn)
         local job=assert(running,"onCancel must run inside async")
         assert(job.status=="pending" and type(cleanup)=="function","invalid cancellation handler")
+        if not job.beforeRelease then
+            job.beforeRelease=scope.beforeRelease(function()
+                if job.status=="pending" and job.stop then (job.stop :: Fn)() end
+            end)
+        end
         local before=job.stop
         job.stop=function()
             if before then before() end
@@ -154,6 +164,20 @@ return function(scope: any, host: any, co: any)
             if not ok then finish(job,false,table.pack(err)) end
         end)
         return handle
+    end
+    -- Adapt v0.3 functions of the form (key, ..., done) without repacking
+    -- an existing dependency. Keep explicit nils, including the last argument.
+    function tasks.wrap(start: (...any)->...any, receiver: any?)
+        assert(type(start)=="function","task.wrap expects a function")
+        return function(...: any)
+            local args: any=table.pack(...)
+            return tasks.fromCallback(function(id: string,done: any)
+                args.n+=1
+                args[args.n]=done
+                if receiver~=nil then start(receiver,id,unpacked(args))
+                else start(id,unpacked(args)) end
+            end)
+        end
     end
     function tasks.run(name: string, arg: any?): any
         return tasks.fromCallback(function(id: string,done: any) host.task(id,name,arg,done) end)

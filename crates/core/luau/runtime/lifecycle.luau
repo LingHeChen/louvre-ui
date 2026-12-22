@@ -8,7 +8,7 @@ type Entries = {[string]: Entry}
 
 -- An instance owns its cleanup and async work. Reusing a key after unmount
 -- never reuses the old token. Scope 0 is the non-routed application.
-return function(scoped: (number,()->())->(), release: (number)->(), forget: (snapshot.Props)->())
+return function(scoped: (number,()->())->(), release: (number)->boolean, forget: (snapshot.Props)->())
     local active: Entries = {}
     local order: {string} = {}
     local handlers: {[string]: snapshot.Handler} = {}
@@ -41,7 +41,9 @@ return function(scoped: (number,()->())->(), release: (number)->(), forget: (sna
         local cleanup, spec = entry.cleanup, entry.component
         if cleanup then hook(entry.token, "cleanup", spec.key, cleanup, errors) end
         if spec.onUnmount then hook(entry.token, "onUnmount", spec.key, spec.onUnmount, errors) end
-        release(entry.token)
+        local ok,changed=pcall(release,entry.token)
+        if not ok then table.insert(errors,"release ["..spec.key.."]: "..tostring(changed)) end
+        return changed==true
     end
     local function advance(): boolean
         local errors: {string} = {}
@@ -73,12 +75,12 @@ return function(scoped: (number,()->())->(), release: (number)->(), forget: (sna
             if identity ~= id(key,nextScope) or not pending.components[key] then
                 working[identity] = nil
                 table.remove(sequence, i)
-                unmount(entry, errors)
+                if unmount(entry, errors) then changed = true end
                 if #errors>0 then error(table.concat(errors,"\n"),0) end
                 if entry.cleanup or entry.component.onUnmount then changed=true end
             end
         end
-        if not changed and scope~=nextScope then release(scope*2) end
+        if not changed and scope~=nextScope then changed=release(scope*2) end
         return changed
     end
     local function rollback(restore: ()->()): string
@@ -128,7 +130,8 @@ return function(scoped: (number,()->())->(), release: (number)->(), forget: (sna
             local errors: {string} = {}
             for i=#order,1,-1 do unmount(active[order[i]],errors) end
             active,order,handlers,wrappers,pending = {},{},{},{},empty
-            release(scope*2)
+            local ok,err=pcall(release,scope*2)
+            if not ok then table.insert(errors,tostring(err)) end
             return table.concat(errors,"\n")
         end
     }

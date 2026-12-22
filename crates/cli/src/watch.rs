@@ -1,8 +1,10 @@
 use super::{Project, Result};
-use louvre_gpui::Desktop;
-use louvre_ui::Error;
+use crate::{native::Pool, stdlib::Settings};
+use louvre_gpui::{ChildRefresh, Desktop};
+use louvre_ui::{Error, Runtime};
 use std::{
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -44,6 +46,42 @@ impl Files {
     }
 }
 
+// Only a successful VM transaction changes the configuration baseline.
+// The last project read on the file watcher thread may have failed at runtime.
+fn apply_project(
+    project: Project,
+    pool: &Pool,
+    app: &mut Runtime,
+    committed: &mut Option<Settings>,
+) -> louvre_ui::Result<(Option<Error>, Option<ChildRefresh>)> {
+    let changed = committed.as_ref() != Some(&project.settings);
+    let bundle = project.app.clone();
+    let settings = project.settings;
+    let warning = pool.stage(&project.installed.native, || {
+        if changed {
+            let host = settings.host(pool).map_err(|e| Error::new(e.to_string()))?;
+            app.reconfigure(host, project.app, project.plugins.into_modules())
+        } else {
+            project.plugins.apply(app, Some(project.app))
+        }
+    })?;
+    *committed = Some(settings.clone());
+    let pool = pool.clone();
+    let children = ChildRefresh::new(changed, move |runtime, handle| {
+        let child = bundle.with_entry(runtime.bundle().entry())?;
+        if changed {
+            let pool = pool.clone().with_desktop(handle);
+            let host = settings
+                .host(&pool)
+                .map_err(|e| Error::new(e.to_string()))?;
+            runtime.reconfigure(host, child, vec![])
+        } else {
+            runtime.reconcile(Some(child), vec![])
+        }
+    });
+    Ok((warning, Some(children)))
+}
+
 pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
     let path = std::path::absolute(path)?;
     let base = if super::project::is_script(&path) {
@@ -67,18 +105,21 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
     let location = path.clone();
     let read = move || Project::read(&location, true).map_err(|e| e.to_string());
     let initial = read();
-    let app = match initial
+    let (app, committed) = match initial
         .as_ref()
         .map_err(Clone::clone)
         .and_then(|p| p.start_with(&pool).map_err(|e| e.to_string()))
     {
-        Ok(app) => app,
+        Ok(app) => (app, initial.as_ref().ok().map(|p| p.settings.clone())),
         Err(error) => {
             handle.update(move |_| Err(Error::new(error)))?;
-            pool.bind(Project::host()?)?
-                .load(r#"return require("ui").Text{"等待修复后保存…", style={padding=24}}"#)?
+            let fallback = pool
+                .bind(Project::host()?)?
+                .load(r#"return require("ui").Text{"等待修复后保存…", style={padding=24}}"#)?;
+            (fallback, None)
         }
     };
+    let committed = Arc::new(Mutex::new(committed));
     eprintln!("Watching {} · {}", path.display(), app.frame().title);
     std::thread::Builder::new()
         .name("louvre-watch".into())
@@ -94,34 +135,18 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
                 }
                 let current = read();
                 if current != sent && current == previous {
-                    let settings_changed = match (&sent, &current) {
-                        (Ok(old), Ok(new)) => old.settings != new.settings,
-                        _ => true,
-                    };
                     let next = current.clone();
                     let pool = pool.clone();
+                    let committed = committed.clone();
                     if handle
-                        .update(move |app| {
+                        .update_project(move |app| {
                             // Permission revocation must outlive a failed reload.
                             pool.retire_revoked();
                             let project = next.map_err(Error::new)?;
-                            let host = settings_changed
-                                .then(|| project.configured_host(&pool))
-                                .transpose()
-                                .map_err(|err| Error::new(err.to_string()))?;
-                            let warning = pool.stage(&project.installed.native, || {
-                                if let Some(host) = host {
-                                    app.reconfigure(
-                                        host,
-                                        project.app,
-                                        project.plugins.modules().to_vec(),
-                                    )
-                                } else {
-                                    project.plugins.apply(app, Some(project.app))
-                                }
-                            })?;
+                            let mut applied = committed.lock().expect("watcher settings");
+                            let result = apply_project(project, &pool, app, &mut applied)?;
                             eprintln!("Reloaded · {}", app.frame().title);
-                            Ok(warning)
+                            Ok(result)
                         })
                         .is_ok()
                     {
@@ -142,6 +167,45 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retry_applies_the_last_successful_settings_after_invalid_initial_and_later_edits()
+    -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("app");
+        crate::project::scaffold(&root)?;
+        let source = root.join("src/main.luau");
+        let pool = Pool::default();
+        let mut app = Project::host()?.load("return require('ui').Text{'fallback'}")?;
+        let mut committed = None;
+        for (old, version) in [("", "one"), ("one", "two")] {
+            std::fs::write(&source, "error('render rejected')")?;
+            let mut project = Project::read(&root, true)?;
+            project
+                .settings
+                .values
+                .insert("ROUND".into(), version.into());
+            assert!(apply_project(project, &pool, &mut app, &mut committed).is_err());
+            assert_eq!(
+                committed
+                    .as_ref()
+                    .map_or("", |cfg| cfg.values["ROUND"].as_str()),
+                old
+            );
+            std::fs::write(
+                &source,
+                "local ui=require('ui') return ui.app{title=assert(require('env').get('ROUND')),root=ui.Text{'ok'}}",
+            )?;
+            let mut repaired = Project::read(&root, true)?;
+            repaired
+                .settings
+                .values
+                .insert("ROUND".into(), version.into());
+            apply_project(repaired, &pool, &mut app, &mut committed)?;
+            assert_eq!(app.frame().title, version);
+        }
+        Ok(())
+    }
 
     #[test]
     fn idle_watcher_notices_plugins_imports_and_catalog_edits() -> Result<()> {

@@ -58,12 +58,7 @@ fn prepare(
             call.create = Some(Box::new(move |bundle, window| {
                 let bundle = bundle.with_entry(&entry)?;
                 let pool = pool.with_desktop(window);
-                let host = super::configure(
-                    pool.bind(crate::Project::host().map_err(error)?)?,
-                    &cfg,
-                    &pool,
-                )
-                .map_err(error)?;
+                let host = cfg.host(&pool).map_err(error)?;
                 host.load_bundle(bundle)
             }));
         }

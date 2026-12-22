@@ -19,6 +19,22 @@ assert(#parsed == 2 and parsed[1].note == "中文, flower" and parsed[2].note ==
 assert(not pcall(csv.parse, "a,b\n1,2,3\n"))
 assert(csv.parse("code\nLouvre\n")[1].code == "Louvre")
 assert(not pcall(host.call, "native.call", {package = "csv", method = "undeclared"}))
+if not require("env").isPreview then
+    local task = require("task")
+    async(function()
+        local parse, find = task.wrap(csv.parseAsync), task.wrap(regex.findAsync)
+        local records = await(parse(sample))
+        local id = await(find("[0-9]+", records[1].order))
+        assert(id == "301" and records[2].note == "hello\nworld")
+        local conn = sqlite.open(":memory:")
+        local query = task.wrap(conn.queryAsync, conn)
+        assert(await(query("SELECT ? AS n", {id}))[1].n == "301")
+        assert(await(query("SELECT 42 AS n", nil))[1].n == 42)
+        assert(not pcall(function() await(query("SELECT * FROM missing_table", nil)) end))
+        assert(conn:close())
+        require("log").info("AWAIT_CSV_REGEX_SQLITE_OK")
+    end)
+end
 '''
 
 
@@ -121,8 +137,8 @@ def verify(cli, registry, desktop, source, url=None):
         run("install", "--locked", "--offline", "--allow-native")
         print("External csv worker", digest, "quoted Unicode, error recovery, tamper and consent checks OK", flush=True)
         if desktop:
-            with window([binary, "run", project], home, env, "Louvre Orders 412", probe):
-                pass
+            with window([binary, "run", project], home, env, "Louvre Orders 412", probe) as wait:
+                wait("Louvre Orders 412", "AWAIT_CSV_REGEX_SQLITE_OK")
             with window([binary, "dev", project], home, env, "Louvre Orders 412", probe) as wait:
                 wait("Louvre Orders 412", "Watching ")
                 main.write_text(file.replace("total == 412", "error('rejected-order-edit')"), encoding="utf-8")
@@ -163,8 +179,8 @@ def verify(cli, registry, desktop, source, url=None):
         for marker in ("csv 1.0.0", "classic 1.0.0", "json 0.1.2", "sqlite 1.0.0", "regex 1.0.0"):
             require(marker in notices, "missing dependency license " + marker)
         if desktop:
-            with window([runner], base, env, "Louvre Package B", probe):
-                pass
+            with window([runner], base, env, "Louvre Package B", probe) as wait:
+                wait("Louvre Package B", "AWAIT_CSV_REGEX_SQLITE_OK")
         print("Independent app after removing CLI, sources, registry, cache and old profile:", result.strip(), flush=True)
 
 

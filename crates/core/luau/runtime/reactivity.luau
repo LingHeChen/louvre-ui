@@ -165,6 +165,14 @@ return function(record_write: (State<any>, unknown) -> ())
         if collecting then collecting[computed] = computed.version end
         return computed.value
     end
+    function ui.untrack<T>(fn: ()->T): T
+        local parent=collecting
+        collecting=nil
+        local ok,result=pcall(fn)
+        collecting=parent
+        if not ok then error(result,0) end
+        return result
+    end
     function ui.invalidate<T>(value: Computed<T>)
         local computed = value :: Computed<T> & Signal
         assert(computed.__computed and not computed.disposed, 'expected live computed')

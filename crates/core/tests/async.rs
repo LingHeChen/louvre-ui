@@ -282,3 +282,115 @@ fn deferred_requests_do_not_block_workers_and_cancel_on_teardown() -> Result<()>
     );
     Ok(())
 }
+
+#[test]
+fn effect_cleanup_is_scoped_and_transactional_and_does_not_collect_new_reads() -> Result<()> {
+    use std::{cell::RefCell, rc::Rc};
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let events = log.clone();
+    let mut host = Host::new();
+    host.register_action("log", move |s: String| {
+        let push = events.clone();
+        Ok(move || push.borrow_mut().push(s))
+    })?;
+    let mut app = host.load(
+        r#"
+        local ui,s,t,h=require("ui"),require("state"),require("task"),require("host")
+        local show,n,extra=s.new(true),s.new(1),s.new(0)
+        local function record(message) h.action("log",message) end
+        local reads=0
+        s.watch(function() reads+=1; return n:get() end,function() end)
+        local stop=s.effect(function()
+            local v=n:get()
+            s.untrack(function() extra:get() end)
+            record("start "..v)
+            return function() record("end "..v.." "..extra:get()) end
+        end)
+        local child=ui.component{key="worker",
+            onMount=function()
+                s.effect(function()
+                    return function() record("child cleanup"); extra:set(42) end
+                end)
+                async(function()
+                    t.onCancel(function() record("child cancellation") end)
+                    await(t.sleep(60000))
+                end)
+            end,
+            render=function() return ui.Text{"child"} end}
+        return ui.Column{
+            ui.binding(function() return if show:get() then child else ui.Text{"gone"} end),
+            ui.Text{id="extra",text=ui.binding(function() return tostring(extra:get()) end)},
+            ui.Button{id="ignore",onClick=function()
+                assert(reads==1,"watch did not cache initial read")
+                extra:set(10)
+            end},
+            ui.Button{id="next",onClick=function() n:set(n:get()+1) end},
+            ui.Button{id="hide",onClick=function() show:set(false) end},
+            ui.Button{id="bad",onClick=function() stop();error("abort stop") end},
+            ui.Button{id="stop",onClick=function() stop(); stop() end},
+        }
+    "#,
+    )?;
+    assert_eq!(&*log.borrow(), &["start 1"]);
+    app.dispatch("ignore", Event::Press)?;
+    assert!(app.dispatch("bad", Event::Press).is_err());
+    app.dispatch("next", Event::Press)?;
+    assert_eq!(&*log.borrow(), &["start 1", "end 1 10", "start 2"]);
+    app.dispatch("hide", Event::Press)?;
+    assert_eq!(app.frame().find("extra").unwrap().text, "42");
+    assert_eq!(app.resources().timers, 0);
+    let mut last = log.borrow()[3..].to_vec();
+    last.sort();
+    assert_eq!(last, ["child cancellation", "child cleanup"]);
+    app.dispatch("stop", Event::Press)?;
+    app.dispatch("next", Event::Press)?;
+    app.unmount()?;
+    assert_eq!(log.borrow().len(), 6);
+    assert_eq!(log.borrow()[5], "end 2 42");
+    let app = host.load(
+        r#"
+        require("state").effect(function()
+            return function() require("host").action("log","shutdown") end
+        end)
+        return require("ui").Text{"root"}"#,
+    )?;
+    app.unmount()?;
+    assert_eq!(log.borrow()[6], "shutdown");
+    Ok(())
+}
+
+#[test]
+fn wrap_supports_methods_nil_arguments_and_clean_failure_of_parent() -> Result<()> {
+    let mut app = Runtime::load(
+        r#"
+        local ui,t,host=require("ui"),require("task"),require("host")
+        local state=require("state").new("waiting")
+        local function legacy(key,a,b,done)
+            assert(b==nil)
+            host.after(key,2,function() done(a,nil) end)
+        end
+        local function method(self,key,err,done)
+            assert(type(key)=="string")
+            done(self.value,err)
+        end
+        async(function()
+            local lookup=t.wrap(method,{value=42})
+            assert(await(t.wrap(legacy)("ok",nil))=="ok")
+            assert(await(lookup(nil))==42)
+            local ok,why=pcall(function() await(lookup("rejected")) end)
+            assert(not ok and why=="rejected")
+            local sleeper
+            local parent=async(function()
+                sleeper=t.sleep(60000)
+                error("stop child")
+            end)
+            assert(not pcall(await,parent) and t.status(sleeper)=="cancelled")
+            state:set("complete")
+        end)
+        return ui.Text{text=state}
+    "#,
+    )?;
+    drain(&mut app)?;
+    assert_eq!(app.frame().root.text, "complete");
+    Ok(())
+}

@@ -19,6 +19,12 @@ fn error(e: impl std::fmt::Display) -> Error {
     Error::new(e.to_string())
 }
 
+impl Settings {
+    pub(crate) fn host(&self, pool: &Pool) -> Result<Host> {
+        configure(pool.bind(crate::Project::host()?)?, self, pool)
+    }
+}
+
 pub(crate) fn configure(mut host: Host, settings: &Settings, pool: &Pool) -> Result<Host> {
     macro_rules! libraries {
         ($($name:literal),+ $(,)?)=> {

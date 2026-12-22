@@ -3,7 +3,7 @@ mod accessibility;
 mod animation;
 mod controls;
 mod desktop;
-pub use desktop::{DesktopCall, DesktopLease};
+pub use desktop::{ChildRefresh, DesktopCall, DesktopLease};
 mod images;
 mod input;
 mod inspector;
@@ -34,7 +34,8 @@ struct Resources {
     bounds: accessibility::Geometry,
 }
 
-type Update = Box<dyn FnOnce(&mut Runtime) -> Result<Option<Error>> + Send>;
+type UpdateResult = Result<(Option<Error>, Option<ChildRefresh>)>;
+type Update = Box<dyn FnOnce(&mut Runtime) -> UpdateResult + Send>;
 
 enum Request {
     Update(Update),
@@ -67,6 +68,17 @@ impl DesktopHandle {
     pub fn update(
         &self,
         apply: impl FnOnce(&mut Runtime) -> Result<Option<Error>> + Send + 'static,
+    ) -> Result<()> {
+        self.update_project(move |app| apply(app).map(|warning| (warning, None)))
+    }
+
+    /// Commit the main runtime first. Only a successful change may update
+    /// other open windows. All updates run on the same UI turn.
+    pub fn update_project(
+        &self,
+        apply: impl FnOnce(&mut Runtime) -> Result<(Option<Error>, Option<ChildRefresh>)>
+        + Send
+        + 'static,
     ) -> Result<()> {
         self.0
             .try_send(Request::Update(Box::new(apply)))
@@ -306,19 +318,14 @@ impl View {
                         view.update(cx, |this, cx| match request {
                             Request::Update(apply) => {
                                 let result = apply(&mut this.runtime);
-                                if this.inspector.is_some() {
-                                    this.reload_error =
-                                        result.as_ref().err().map(ToString::to_string);
-                                }
-                                let error = match result {
-                                    Ok(warning) => {
-                                        this.services.title = None;
-                                        window.set_window_title(&this.runtime.frame().title);
-                                        warning
-                                    }
-                                    Err(error) => Some(error),
+                                let (outcome, refresh) = match result {
+                                    Ok((warning, refresh)) => (Ok(warning), refresh),
+                                    Err(error) => (Err(error), None),
                                 };
-                                this.refresh(error, cx);
+                                this.finish_reload(outcome, window, cx);
+                                if let Some(refresh) = refresh {
+                                    this.refresh_children(refresh, cx);
+                                }
                             }
                             Request::Quit => cx.quit(),
                             Request::Service(call) => this.desktop_call(*call, window, cx),
@@ -385,8 +392,9 @@ impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let frame = self.runtime.frame();
         let title = self.services.title.as_deref().unwrap_or(&frame.title);
-        if window.window_title() != title {
+        if self.services.applied_title != title {
             window.set_window_title(title);
+            self.services.applied_title = title.into();
         }
         if std::mem::take(&mut self.autofocus) {
             let mut preferred = None;

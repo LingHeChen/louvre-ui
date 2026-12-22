@@ -13,7 +13,9 @@ fn geometry(b: Bounds<Pixels>) -> Value {
 pub(super) fn info(services: &Services, window: &Window) -> Value {
     let mut result = geometry(window.bounds());
     result["id"] = services.id.clone().into();
-    result["title"] = window.window_title().into();
+    // GPUI's platform getter returns an empty string on X11, Wayland and
+    // Windows. Report the same value we actually sent to the native window.
+    result["title"] = services.applied_title.clone().into();
     result["focused"] = window.is_window_active().into();
     result["fullscreen"] = window.is_fullscreen().into();
     result["maximized"] = window.is_maximized().into();
@@ -66,6 +68,7 @@ impl Services {
                 let title = text(req, "title")?;
                 w.set_window_title(title);
                 self.title = Some(title.into());
+                self.applied_title = title.into();
             }
             "window.resize" => w.resize(size(
                 px(dimension(req, "width", 0.)?),

@@ -15,10 +15,10 @@ build = "louvre-ui build ."
 public = ["API_URL"]
 
 [env.defaults]
-API_URL = "https://api.github.com/repos/LingHeChen/louvre-ui"
+API_URL = "https://httpbin.org/json"
 
 [permissions]
-network = ["https://api.github.com"]
+network = ["https://httpbin.org"]
 
 [native-dependencies]
 http = "1"

@@ -229,7 +229,7 @@ impl Project {
     }
 
     pub fn configured_host(&self, pool: &crate::native::Pool) -> Result<Host> {
-        crate::stdlib::configure(pool.bind(Self::host()?)?, &self.settings, pool)
+        self.settings.host(pool)
     }
     pub fn start_with(&self, pool: &crate::native::Pool) -> Result<Runtime> {
         pool.stage(&self.installed.native, || {

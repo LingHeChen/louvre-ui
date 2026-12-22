@@ -177,7 +177,7 @@ end
 
 local state: any = {
     new=ui.state, computed=ui.computed, memo=ui.memo, batch=ui.batch,
-    invalidate=ui.invalidate, dispose=ui.dispose,
+    invalidate=ui.invalidate, dispose=ui.dispose, untrack=graph.untrack,
 }
 local effects = makeEffects(scope, state)
 local activeRouter: makeRouter.Router? = nil
@@ -265,7 +265,9 @@ local function build(description: any)
         end,
         dispose=function()
             local errors=mounts.dispose()
-            scope.dispose()
+            local globalErrors=scope.dispose()
+            if errors=="" then return globalErrors end
+            if globalErrors~="" then return errors.."\n"..globalErrors end
             return errors
         end,
         dispatch=function(id: string, event: string, value: any)

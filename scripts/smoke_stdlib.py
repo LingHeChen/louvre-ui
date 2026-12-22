@@ -15,8 +15,9 @@ from smoke_cli import MAC, WIN, ROOT, SUFFIX, call, isolated, native_runner, req
 
 CHILD = '''--!strict
 local ui, win = require("ui"), require("window")
+local round = assert(require("env").get("ROUND"))
 win.onMessage(function(message, sender)
-    if message == "ping" then win.post(sender, "pong") end
+    if message == "ping" then win.post(sender, "pong-"..round) end
 end)
 return ui.app{title="Studio Child",width=310,height=185,root=ui.Text{"子窗口"}}
 '''
@@ -53,7 +54,7 @@ assert(url.parse(api).host=="127.0.0.1")
 local replied=false
 local presses=0
 window.onMessage(function(msg, from)
-    if msg=="pong" and from=="details" then replied=true end
+    if msg=="pong-"..round and from=="details" then replied=true end
 end)
 local function verify()
     local info=await(window.info())
@@ -100,20 +101,29 @@ local function verify()
         local again=await(shortcut.global("mod+alt+shift+F8",function() end))
         again()
     end
-    local target=await(window.open("src/child.luau",{id="details",title="Studio Child"}))
-    assert(target=="details" and #await(window.list())==2)
-    assert(await(window.info(target)).title=="Studio Child")
-    await(window.setTitle("Studio Details",target))
-    await(window.resize(340,240,target))
+    -- The same native child must outlive a hot reload, while its VM sees
+    -- the newly committed settings and replies with that round.
+    local target="details"
+    if round~="two" then
+        assert(await(window.open("src/child.luau",{id=target,title="Studio Child"}))==target)
+        assert(await(window.info(target)).title=="Studio Child")
+        await(window.setTitle("Studio Details",target))
+        await(window.resize(340,240,target))
+    end
+    assert(#await(window.list())==2)
     assert(await(window.info(target)).title=="Studio Details")
+    log.info("CHILD_VISIBLE",round)
+    await(task.sleep(800))
     await(window.post(target,"ping"))
     for _=1,100 do if replied then break end
         await(task.sleep(25)) end
     assert(replied,"no inter-window response")
-    await(window.close(target))
-    for _=1,100 do if #await(window.list())==1 then break end
-        await(task.sleep(25)) end
-    assert(#await(window.list())==1)
+    if round~="one" then
+        await(window.close(target))
+        for _=1,100 do if #await(window.list())==1 then break end
+            await(task.sleep(25)) end
+        assert(#await(window.list())==1)
+    end
     await(window.focus())
     if env.get("KEYS")=="1" then
         log.info("PRESS",round)
@@ -190,11 +200,18 @@ def exercise(command, cwd, env, probe, rounds, reports, project, keys):
                 if turn == "two":
                     (project / ".env.development.local").write_text("ROUND=two\n", encoding="utf-8")
                 fired = False
+                seen_child = False
                 deadline = time.monotonic() + 40
                 while child.poll() is None and time.monotonic() < deadline:
                     data = output.read_text(encoding="utf-8", errors="replace")
                     if not seen:
                         seen = visible(child, "Louvre Standard", probe)
+                    if not seen_child and "CHILD_VISIBLE " + turn in data:
+                        # CGWindow titles can be redacted without screen-recording access.
+                        if MAC:
+                            seen_child = subprocess.run([probe, str(child.pid), "2"], timeout=8).returncode == 0
+                        else:
+                            seen_child = visible(child, "Studio Details", probe)
                     if "STDLIB_FAILURE" in data:
                         break
                     if keys and not fired and "PRESS " + turn in data:
@@ -206,7 +223,7 @@ def exercise(command, cwd, env, probe, rounds, reports, project, keys):
                         break
                     time.sleep(0.08)
                 data = output.read_text(encoding="utf-8", errors="replace")
-                require(seen and "VERIFIED " + turn in data and "STDLIB_FAILURE" not in data,
+                require(seen and seen_child and "VERIFIED " + turn in data and "STDLIB_FAILURE" not in data,
                         f"Window validation failed at {turn}, exit={child.poll()}\n{data[-3200:]}")
                 if keys:
                     require(data.count("KEY " + turn + " ") == 1, "duplicate local shortcut")

@@ -8,6 +8,7 @@ local function make(release: (number) -> ())
     local current: number? = nil
     local boot: {Fn}? = {}
     local owned: {[number]: Set} = {}
+    local cleanup: {[number]: Set} = {}
     local ending: {[number]: boolean} = {}
     local changes: {Action}? = nil
     local scope = {} :: any
@@ -43,17 +44,44 @@ local function make(release: (number) -> ())
         end)
         return remove
     end
+    -- User cleanup runs while the owner can still stage effects. Internal
+    -- ownership tables are cleared only after the transaction has succeeded.
+    function scope.beforeRelease(fn: Fn): Fn
+        local id=scope.id()
+        local set=cleanup[id] or {}
+        cleanup[id]=set
+        set[fn]=true
+        local function detach() set[fn]=nil end
+        scope.stage(nil,detach)
+        return detach
+    end
     local function clear(id: number)
+        cleanup[id]=nil
         local set = owned[id]
         owned[id] = nil
         if set then
             for close in pairs(set) do close() end
         end
     end
-    function scope.release(id: number)
-        release(id)
+    function scope.release(id: number): boolean
+        if ending[id] then return false end
         ending[id] = true
+        local set=cleanup[id]
+        local changed=false
+        local errors: {string}={}
+        if set then
+            for fn in pairs(table.clone(set)) do
+                if set[fn] then
+                    changed=true
+                    local ok,err=pcall(scope.scoped,id,fn)
+                    if not ok then table.insert(errors,tostring(err)) end
+                end
+            end
+        end
+        release(id)
         if not changes then clear(id) end
+        if #errors>0 then error(table.concat(errors,"\n"),0) end
+        return changed
     end
     function scope.ending(id: number): boolean return ending[id] == true end
     function scope.begin()
@@ -84,8 +112,13 @@ local function make(release: (number) -> ())
         end
         ending = {}
     end
-    function scope.dispose()
-        for id in pairs(owned) do clear(id) end
+    function scope.dispose(): string
+        local errors: {string}={}
+        for id in pairs(table.clone(owned)) do
+            local ok,err=pcall(scope.release,id)
+            if not ok then table.insert(errors,tostring(err)) end
+        end
+        return table.concat(errors,"\n")
     end
     return scope
 end
