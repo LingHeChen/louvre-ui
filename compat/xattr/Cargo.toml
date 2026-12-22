@@ -1,0 +1,11 @@
+[package]
+name = "xattr"
+version = "0.2.3"
+edition = "2024"
+publish = false
+license-file = "../../LICENSE"
+repository = "https://github.com/LingHeChen/louvre-ui"
+description = "Forward zed-async-tar's xattr calls to the maintained xattr crate"
+
+[dependencies]
+xattr-current = { package = "xattr", version = "1.7" }

@@ -2,6 +2,10 @@
 members = ["crates/core", "crates/cli", "crates/plugins", "crates/gpui", "demos"]
 default-members = ["crates/core", "crates/cli", "crates/plugins", "demos"]
 resolver = "3"
+exclude = ["compat/xattr"]
+
+[patch.crates-io]
+xattr = { path = "compat/xattr" }
 
 [workspace.package]
 version = "0.2.0"
