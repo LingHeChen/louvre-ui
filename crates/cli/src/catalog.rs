@@ -4,8 +4,8 @@ use crate::{
     HELP, Project, Result, fail,
     project::{create, directory, read, sdk, sources},
 };
-use luau_ui::Module;
-use luau_ui_plugins::{Access, Plugin};
+use louvre_plugins::{Access, Plugin};
+use louvre_ui::Module;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsString,
@@ -66,7 +66,7 @@ pub(super) fn scaffold(dir: &Path) -> Result<()> {
         include_str!("../templates/plugin.luau"),
     )?;
     sdk(dir)?;
-    println!("Created {id}. Run luau-ui plugin add {dir:?} --project APP");
+    println!("Created {id}. Run louvre-ui plugin add {dir:?} --project APP");
     Ok(())
 }
 

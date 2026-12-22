@@ -1,4 +1,4 @@
-# 控件与原生交互
+# Louvre UI · 控件与原生交互
 
 回到[框架 API](API.md)。
 
@@ -25,9 +25,9 @@
 
 ```rust
 host.register_rows("items", |count: usize| {
-    Ok(luau_ui::Rows::new(count, |i| {
+    Ok(louvre_ui::Rows::new(count, |i| {
         let key = format!("item-{i}");
-        luau_ui::Row::new(key, [format!("第 {} 项", i + 1)])
+        louvre_ui::Row::new(key, [format!("第 {} 项", i + 1)])
     }))
 })?;
 ```

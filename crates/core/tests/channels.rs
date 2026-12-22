@@ -1,4 +1,4 @@
-use luau_ui::{Bundle, Event, Host, Module, Result};
+use louvre_ui::{Bundle, Event, Host, Module, Result};
 
 const APP: &str = r#"local ui,h=require('ui'),require('host')
 return ui.Column{

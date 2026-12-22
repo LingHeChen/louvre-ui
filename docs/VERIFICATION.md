@@ -1,6 +1,6 @@
-# P0–P2 验收记录
+# Louvre UI · P0–P2 验收记录
 
-以下为早期版本的基线。当前版本的插件、热更新、回归基准和可执行文件体积见 [P3–P5 验收记录](VERIFICATION-P3-P5.md)。
+以下保留早期版本的测试数据，复现命令使用当前包名。当前版本的插件、热更新、回归基准和可执行文件体积见 [P3–P5 验收记录](VERIFICATION-P3-P5.md)。
 
 本轮验证使用 Apple M4、macOS 27.0.1、Rust 1.97.0、GPUI 0.2.2、mlua 0.12.3 和 Luau 0.748。示例数据均由本地宿主生成。
 
@@ -9,9 +9,9 @@
 ```sh
 scripts/check.sh --core
 scripts/check.sh
-cargo run --locked --release -p ui-demos --bin benchmark -- 5
-cargo build --locked --release -p luau-ui --example embedded
-cargo build --locked --release -p ui-demos --features desktop --bin ui-demos
+cargo run --locked --release -p louvre-demos --bin benchmark -- 5
+cargo build --locked --release -p louvre-ui --example embedded
+cargo build --locked --release -p louvre-demos --features desktop --bin louvre-demos
 ```
 
 在 macOS 可以运行 `scripts/macos-demo.sh --release orders`，然后打开它打印的 `.app` 路径。其余参数为 `todo`、`editor`、`tools`。这些是本地开发启动器，没有进行 Developer ID 分发签名或 Apple 公证。
@@ -52,7 +52,7 @@ cargo build --locked --release -p ui-demos --features desktop --bin ui-demos
 | 4 | 284.33 / 350.62 / 387.75 | 122.96 / 156.50 / 168.50 |
 | 5 | 282.62 / 348.25 / 367.46 | 124.62 / 158.29 / 171.33 |
 
-可以加 `LUAU_UI_TRACE=1` 启动示例，观察 GPUI 的布局、测量、渲染和复用记录。自动化窗口测试还验证了动画自行推进时 Luau 版本号不变，计数变化时静态兄弟的绘制次数不增加，改变回调时点击命中新处理器。
+可以加 `LOUVRE_UI_TRACE=1` 启动示例，观察 GPUI 的布局、测量、渲染和复用记录。自动化窗口测试还验证了动画自行推进时 Luau 版本号不变，计数变化时静态兄弟的绘制次数不增加，改变回调时点击命中新处理器。
 
 ### 可执行文件大小
 
@@ -61,7 +61,7 @@ cargo build --locked --release -p ui-demos --features desktop --bin ui-demos
 | 文件 | 字节 | MiB |
 | --- | ---: | ---: |
 | `target/release/examples/embedded` | 2,450,384 | 2.34 |
-| `target/release/ui-demos` | 10,505,968 | 10.02 |
+| `target/release/louvre-demos` | 10,505,968 | 10.02 |
 
 两个示例覆盖的功能不同，大小差值不能直接作为 GPUI 的净体积。未计构建缓存、系统库或分发容器。
 

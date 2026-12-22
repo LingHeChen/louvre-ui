@@ -1,4 +1,4 @@
-# 本地插件开发与管理
+# Louvre UI · 本地插件开发与管理
 
 宿主在界面里放置插槽，对外公布扩展点。插件在 `plugin.json` 中声明要往哪里放控件、需要哪些能力和依赖。宿主用单独的 `plugins.json` 决定安装哪些插件以及如何授权。仅放入一个目录不会执行其中的脚本。
 
@@ -7,8 +7,8 @@
 从仓库根目录运行。脚手架需要空闲的目录名，已有目录不会被覆盖。
 
 ```sh
-cargo build --locked --release -p luau-ui-cli --features desktop
-cli="$PWD/target/release/luau-ui"
+cargo build --locked --release -p louvre-cli --features desktop
+cli="$PWD/target/release/louvre-ui"
 "$cli" new my-app
 "$cli" new notes --plugin
 "$cli" check notes
@@ -22,7 +22,7 @@ cli="$PWD/target/release/luau-ui"
 把下面几条命令放在同一目录下的另一个终端中执行，可以在窗口里观察插件消失和重新出现。省略 `--project` 时使用当前目录。
 
 ```sh
-cli="$PWD/target/release/luau-ui"
+cli="$PWD/target/release/louvre-ui"
 "$cli" plugin disable notes --project my-app
 "$cli" plugin enable notes --project my-app
 "$cli" plugin remove notes --project my-app
@@ -70,7 +70,7 @@ cli="$PWD/target/release/luau-ui"
 下面在另一个新项目里演示安装顺序、授权和撤销。默认应用只提供插槽，未发布正文，所以初始统计为零。完整体验可运行 `"$cli" dev examples/workbench`。
 
 ```sh
-cli="$PWD/target/release/luau-ui"
+cli="$PWD/target/release/louvre-ui"
 "$cli" new grants
 "$cli" plugin add examples/workbench/plugins/statistics --project grants \
     --grant workspace.text.read --grant workspace.text.changed --grant workspace.result.write
@@ -92,7 +92,7 @@ cli="$PWD/target/release/luau-ui"
 [完整示例](../crates/plugins/examples/plugin_host.rs) 演示注册扩展点、注册插件、发送事件，以及卸载插件同时保留独立宿主控件。
 
 ```sh
-cargo run --locked -p luau-ui-plugins --example plugin_host
+cargo run --locked -p louvre-plugins --example plugin_host
 ```
 
 1. 用 `Plugin::from_json` 传入清单与文件内容，用 `Registry::point` 绑定扩展点。`Registry::register` 单独接收 `Access::enabled().grant(...)`。

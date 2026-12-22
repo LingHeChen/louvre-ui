@@ -1,5 +1,5 @@
 //! The data and query live entirely in this demo. The renderer sees only Rows.
-use luau_ui::{Host, Result, Row, Rows};
+use louvre_ui::{Host, Result, Row, Rows};
 use serde::{Deserialize, Serialize};
 use std::{cell::Cell, rc::Rc};
 

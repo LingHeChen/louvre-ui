@@ -192,7 +192,7 @@ local function build(description: any)
         for signal,old in pairs(assert(journal)) do signal:set(old[1]) end
     end
     return {
-        title=spec.title or "Luau UI", width=spec.width or 800, height=spec.height or 600,
+        title=spec.title or "Louvre UI", width=spec.width or 800, height=spec.height or 600,
         is_snapshot_cacheable=cacheable,
         snapshot=function()
             local page = router and router:current()

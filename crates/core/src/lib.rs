@@ -1,7 +1,7 @@
-//! A Luau application produces immutable, renderer-independent frames.
+//! Louvre UI turns Luau applications into immutable, renderer-independent frames.
 //!
 //! ```
-//! use luau_ui::{Runtime, Event};
+//! use louvre_ui::{Runtime, Event};
 //! let mut app = Runtime::load(r#"
 //!     local ui = require("ui")
 //!     local count = ui.state(0)
@@ -12,7 +12,7 @@
 //! "#)?;
 //! app.dispatch("add", Event::Press)?;
 //! assert_eq!(app.frame().find("count").unwrap().text, "1");
-//! # Ok::<(), luau_ui::Error>(())
+//! # Ok::<(), louvre_ui::Error>(())
 //! ```
 #![forbid(unsafe_code)]
 

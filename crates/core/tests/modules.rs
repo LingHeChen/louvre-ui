@@ -1,4 +1,4 @@
-use luau_ui::{Bundle, Event, Host, Module, Result, Runtime, headless::Headless};
+use louvre_ui::{Bundle, Event, Host, Module, Result, Runtime, headless::Headless};
 use std::{cell::RefCell, rc::Rc, sync::mpsc, time::Duration};
 
 const APP: &str = r#"local ui=require('ui')
@@ -282,8 +282,8 @@ fn retired_module_generations_release_row_sources_and_subscriptions() -> Result<
     host.register_rows("rows", move |_: ()| {
         let generation = Rc::new(String::from("row"));
         rows.borrow_mut().push(Rc::downgrade(&generation));
-        Ok(luau_ui::Rows::new(1, move |_| {
-            luau_ui::Row::new("key", [generation.as_str()])
+        Ok(louvre_ui::Rows::new(1, move |_| {
+            louvre_ui::Row::new("key", [generation.as_str()])
         }))
     })?;
     let code = r#"local ui,h=require("ui"),require("host")

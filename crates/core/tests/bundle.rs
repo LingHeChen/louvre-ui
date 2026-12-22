@@ -1,4 +1,4 @@
-use luau_ui::{Bundle, Event, Host, Result, Runtime};
+use louvre_ui::{Bundle, Event, Host, Result, Runtime};
 
 fn package(body: &str) -> Result<Bundle> {
     Bundle::new(

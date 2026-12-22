@@ -1,6 +1,6 @@
 use super::*;
 use gpui::TestAppContext;
-use luau_ui::Host;
+use louvre_ui::Host;
 
 #[gpui::test]
 fn visible_rows_share_rendered_data_and_dispatch_by_current_key(cx: &mut TestAppContext) {

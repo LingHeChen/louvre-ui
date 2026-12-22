@@ -1,6 +1,6 @@
 //! An ordinary host owns all filesystem access and explicitly selects two
 //! trusted panel scripts. No registry or document API is linked into the UI.
-use luau_ui::{Error, Host, Result};
+use louvre_ui::{Error, Host, Result};
 use std::{cell::Cell, path::PathBuf, rc::Rc};
 
 #[derive(Default, Clone)]

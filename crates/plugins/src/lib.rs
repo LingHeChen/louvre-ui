@@ -1,4 +1,4 @@
-//! Host-defined extension points and deterministic resolution of local plugins.
+//! Host-defined extension points and deterministic resolution of local Louvre UI plugins.
 //! Manifests can request registered capabilities but cannot grant themselves any.
 #![forbid(unsafe_code)]
 mod manifest;
@@ -7,7 +7,7 @@ pub use manifest::{Contribution, Manifest, Plugin};
 pub use resolve::Plan;
 pub use semver::{Version, VersionReq};
 
-use luau_ui::{Bundle, Error, Host, Module, Result, Runtime};
+use louvre_ui::{Bundle, Error, Host, Module, Result, Runtime};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 

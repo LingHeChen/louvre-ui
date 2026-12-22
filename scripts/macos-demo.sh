@@ -8,11 +8,14 @@ if [ "${1:-}" = --release ]; then
     shift
 fi
 name=${1:-todo}
-package=ui-demos
-binary=ui-demos
+package=louvre-demos
+binary=louvre-demos
 case "$name" in
-    todo|editor|tools|orders) ;;
-    workbench) package=luau-ui-cli; binary=luau-ui ;;
+    todo) label=Todo ;;
+    editor) label=Editor ;;
+    tools) label=Tools ;;
+    orders) label=Orders ;;
+    workbench) label=Workbench; package=louvre-cli; binary=louvre-ui ;;
     *) echo "Expected todo, editor, tools, orders or workbench" >&2; exit 2 ;;
 esac
 if [ "$profile" = release ]; then
@@ -21,7 +24,8 @@ else
     cargo build --locked -p "$package" --features desktop --bin "$binary"
 fi
 base="${CARGO_TARGET_DIR:-target}/$profile"
-out="$base/UI-$name.app/Contents"
+display="Louvre UI - $label"
+out="$base/$display.app/Contents"
 mkdir -p "$out/MacOS"
 cp -f "$base/$binary" "$out/MacOS/$name.new"
 mv "$out/MacOS/$name.new" "$out/MacOS/$name"
@@ -35,8 +39,9 @@ fi
 cat >"$out/Info.plist" <<END
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>local.ui.demo.$name</string>
-<key>CFBundleName</key><string>UI-$name</string>
+<key>CFBundleIdentifier</key><string>local.louvre-ui.demo.$name</string>
+<key>CFBundleName</key><string>Louvre UI</string>
+<key>CFBundleDisplayName</key><string>$display</string>
 <key>CFBundleExecutable</key><string>$name</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSHighResolutionCapable</key><true/>

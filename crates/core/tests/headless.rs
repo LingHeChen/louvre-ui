@@ -1,4 +1,4 @@
-use luau_ui::{
+use louvre_ui::{
     Action, Event, Result, Role, Runtime,
     headless::{Bounds, Headless},
 };
@@ -208,7 +208,7 @@ fn scroll_clips_hit_targets_and_tab_reveals_hidden_controls() -> Result<()> {
 
 #[test]
 fn partially_scrolled_list_clicks_keyboard_reveal_and_shrinking_data_agree() -> Result<()> {
-    use luau_ui::{Host, Row, Rows};
+    use louvre_ui::{Host, Row, Rows};
     let mut host = Host::new();
     host.register_rows("rows", |count: usize| {
         Ok(Rows::new(count, |i| {

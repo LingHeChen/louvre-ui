@@ -1,6 +1,6 @@
-# 应用开发与 API
+# Louvre UI · 应用开发与 API
 
-本文描述 `0.1` 的接入约定。Rust 应用只需要核心库，选择原生窗口时再引入桌面包。脚本的两个公共入口是 `require("ui")` 和 `require("host")`。脚手架中使用同一接口的类型化别名 `require("@sdk/ui")` 和 `require("@sdk/host")`。控件属性、动画、布局、输入与无障碍见[控件与原生交互](CONTROLS.md)。
+本文描述 Louvre UI `0.1` 的接入约定。Rust 应用只需要核心库，选择原生窗口时再引入桌面包。脚本的两个公共入口是 `require("ui")` 和 `require("host")`。脚手架中使用同一接口的类型化别名 `require("@sdk/ui")` 和 `require("@sdk/host")`。控件属性、动画、布局、输入与无障碍见[控件与原生交互](CONTROLS.md)。
 
 ## 加载与渲染
 
@@ -10,13 +10,13 @@
 - `runtime.dispatch(id, event)` 校验控件身份、禁用状态、事件种类和值域。`Event` 包含 `Press`、`Text(String)`、`Submit`、`Value(f32)`、`Row { index, key }`。`runtime.shortcut("mod+g")` 找不到可用目标时返回 `Ok(false)`。
 - `frame.revision` 随成功提交递增。`frame.scope` 变化时要丢弃当前应用的视图、输入和动画状态。相同作用域内按 `Rc::ptr_eq` 跳过未变子树。把后端实例与一份运行时配对。
 - `frame.stats` 中 `passes` 表示本次达到稳定状态需要几次求值，`rendered_components` 是期间显式组件的渲染函数执行次数。`nodes` 与 `reused` 描述最后一轮 Rust 快照，与原生绘制次数分别统计。
-- 桌面入口为 `luau_ui_gpui::run(runtime)`。需要从宿主替换窗口内容时，先创建 `Desktop::new()` 并取出 `handle()`，再调用 `desktop.run(runtime)`。`handle.reload(source)` 成功表示请求已入队。实际加载在窗口线程执行，失败时显示错误并保留当前页面。
+- 桌面入口为 `louvre_gpui::run(runtime)`。需要从宿主替换窗口内容时，先创建 `Desktop::new()` 并取出 `handle()`，再调用 `desktop.run(runtime)`。`handle.reload(source)` 成功表示请求已入队。实际加载在窗口线程执行，失败时显示错误并保留当前页面。
 
 加载多个源文件时使用 `Host::load_bundle`。独立扩展用 `Host::load_project` 或 `Runtime::mount_module`。窗口中的批量替换可以用 `DesktopHandle::update` 将闭包交给 UI 线程。详见[开发工具](DEVELOPMENT.md)、[模块生命周期](MODULES.md)和[插件注册表](PLUGINS.md)。
 
 ## 状态与组件
 
-脚本返回单个控件、单个组件，或 `ui.app{ title, width, height, root }`。窗口默认 800 × 600 逻辑像素。脚本重载保留已打开的窗口尺寸。
+脚本返回单个控件、单个组件，或 `ui.app{ title, width, height, root }`。窗口默认标题为 `Louvre UI`，默认尺寸为 800 × 600 逻辑像素。脚本重载保留已打开的窗口尺寸。
 
 ```luau
 local ui = require("ui")
@@ -105,10 +105,10 @@ return ui.app {
 | — | `host.cancel(key)` | 取消当前实例对应键的任务、定时器、监听或资源 |
 
 ```rust
-let mut host = luau_ui::Host::new();
+let mut host = louvre_ui::Host::new();
 host.register_task("text.length", |s: String, token| {
     if token.is_cancelled() {
-        return Err(luau_ui::Error::new("cancelled"));
+        return Err(louvre_ui::Error::new("cancelled"));
     }
     Ok(s.chars().count())
 })?;

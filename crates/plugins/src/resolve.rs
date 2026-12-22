@@ -1,5 +1,5 @@
 use crate::Registry;
-use luau_ui::{Bundle, Error, Module, Result, Runtime};
+use louvre_ui::{Bundle, Error, Module, Result, Runtime};
 use std::collections::BTreeSet;
 
 /// A checked, ordered snapshot. Can be built off-thread and sent to a desktop.

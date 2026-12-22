@@ -60,7 +60,7 @@ local editor = ui.component {
 }
 
 return ui.app {
-    title="写作台 · Luau UI",width=1032,height=680,
+    title="写作台 · Louvre UI",width=1032,height=680,
     root=ui.Column {style={grow=true,background="$background",padding=28,gap=22},
         ui.Row {style={align_items="center",gap=12},
             logo,

@@ -1,4 +1,4 @@
-//! Native renderer for luau-ui. All GPUI types are private to this crate.
+//! Native renderer for Louvre UI. All GPUI types are private to this crate.
 mod accessibility;
 mod animation;
 mod controls;
@@ -14,7 +14,7 @@ use gpui::{
     Render, SharedString, Window, WindowBounds, WindowOptions, canvas, div, fill, img,
     linear_color_stop, linear_gradient, point, prelude::*, px, rgb, rgba, size,
 };
-use luau_ui::{Clock, Error, Event, Frame, Node, Renderer, Result, Runtime, Style};
+use louvre_ui::{Clock, Error, Event, Frame, Node, Renderer, Result, Runtime, Style};
 use render::ComponentView;
 use std::{
     cell::{Cell, RefCell},

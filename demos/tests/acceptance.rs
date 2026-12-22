@@ -1,10 +1,10 @@
-use luau_ui::{Event, Host, Result, Runtime, headless::Headless};
+use louvre_demos::{EDITOR, ORDERS, TODO, orders, tools::Panels};
+use louvre_ui::{Event, Host, Result, Runtime, headless::Headless};
 use std::{
     cell::RefCell,
     rc::Rc,
     time::{Duration, Instant},
 };
-use ui_demos::{EDITOR, ORDERS, TODO, orders, tools::Panels};
 
 #[test]
 fn todo_add_filter_remove_and_switch_theme() -> Result<()> {
@@ -163,7 +163,7 @@ fn directory_panel_reload_reads_changed_code_and_survives_a_broken_file() -> Res
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("ui-demos-{}-{unique}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("louvre-demos-{}-{unique}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     struct Cleanup(std::path::PathBuf);
     impl Drop for Cleanup {

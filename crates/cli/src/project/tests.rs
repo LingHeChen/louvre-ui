@@ -1,5 +1,5 @@
 use super::*;
-use luau_ui::{Event, headless::Headless};
+use louvre_ui::{Event, headless::Headless};
 use std::rc::Rc;
 
 fn workbench() -> PathBuf {
@@ -111,5 +111,37 @@ fn hot_reload_reuses_unmodified_contributions_and_recovers_from_a_broken_plugin(
     assert_eq!(rt.frame().find("draft").unwrap().text, "纸上旅行");
     rt.dispatch_module("goal.progress", "target-600", Event::Press)?;
     assert_eq!(text(&rt, "goal.progress", "hint"), "再写 596 个字符就达标");
+    Ok(())
+}
+
+#[test]
+fn sdk_upgrades_only_generated_configuration_after_validation() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let rc = root.join(".luaurc");
+    let custom = r#"{"aliases":{"sdk":"./shared"},"languageMode":"strict"}"#;
+    fs::write(&rc, custom)?;
+    assert!(sdk(root).is_err());
+    assert_eq!(fs::read_to_string(&rc)?, custom);
+    assert!(!root.join(SDK_ALIAS).exists());
+
+    let old = format!("{PREVIOUS_SDK_CONFIG}\n");
+    fs::write(&rc, &old)?;
+    let dest = root.join(SDK_ALIAS);
+    fs::create_dir(&dest)?;
+    let conflict = dest.join("host.luau");
+    fs::write(&conflict, "handwritten")?;
+    assert!(sdk(root).is_err());
+    assert_eq!(fs::read_to_string(&rc)?, old);
+    assert_eq!(fs::read_to_string(&conflict)?, "handwritten");
+    assert!(!dest.join("ui.luau").exists());
+    fs::remove_file(conflict)?;
+    sdk(root)?;
+    sdk(root)?;
+    let settings: serde_json::Value = serde_json::from_str(&fs::read_to_string(&rc)?)?;
+    assert_eq!(settings["aliases"]["sdk"], SDK_ALIAS);
+    for (name, contents) in SDK {
+        assert_eq!(fs::read_to_string(dest.join(name))?, contents);
+    }
     Ok(())
 }

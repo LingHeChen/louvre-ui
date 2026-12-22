@@ -5,7 +5,7 @@ use gpui::{
     UniformListScrollHandle, WeakEntity, Window, canvas, div, point, prelude::*, px, rgb, size,
     uniform_list,
 };
-use luau_ui::{Event, Grid, Row};
+use louvre_ui::{Event, Grid, Row};
 
 use std::{
     cell::RefCell,

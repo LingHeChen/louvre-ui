@@ -1,6 +1,6 @@
 //! A complete Rust host. No filesystem loader or GPUI is required.
-use luau_ui::{Bundle, Event, Host, Module, Result};
-use luau_ui_plugins::{Access, Plugin, Registry};
+use louvre_plugins::{Access, Plugin, Registry};
+use louvre_ui::{Bundle, Event, Host, Module, Result};
 
 fn main() -> Result<()> {
     let mut host = Host::new();

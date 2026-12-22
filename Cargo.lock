@@ -3115,13 +3115,52 @@ dependencies = [
 ]
 
 [[package]]
-name = "lru-slab"
-version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
+name = "louvre-cli"
+version = "0.1.0"
+dependencies = [
+ "louvre-gpui",
+ "louvre-plugins",
+ "louvre-ui",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
-name = "luau-ui"
+name = "louvre-demos"
+version = "0.1.0"
+dependencies = [
+ "louvre-gpui",
+ "louvre-ui",
+ "serde",
+]
+
+[[package]]
+name = "louvre-gpui"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "accesskit_macos",
+ "accesskit_windows",
+ "async-channel 2.5.0",
+ "gpui",
+ "louvre-ui",
+ "raw-window-handle",
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "louvre-plugins"
+version = "0.1.0"
+dependencies = [
+ "louvre-ui",
+ "semver",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "louvre-ui"
 version = "0.1.0"
 dependencies = [
  "async-channel 2.5.0",
@@ -3134,40 +3173,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "luau-ui-cli"
-version = "0.1.0"
-dependencies = [
- "luau-ui",
- "luau-ui-gpui",
- "luau-ui-plugins",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "luau-ui-gpui"
-version = "0.1.0"
-dependencies = [
- "accesskit",
- "accesskit_macos",
- "accesskit_windows",
- "async-channel 2.5.0",
- "gpui",
- "luau-ui",
- "raw-window-handle",
- "unicode-segmentation",
-]
-
-[[package]]
-name = "luau-ui-plugins"
-version = "0.1.0"
-dependencies = [
- "luau-ui",
- "semver",
- "serde",
- "serde_json",
-]
+name = "lru-slab"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "luau0-src"
@@ -6034,15 +6043,6 @@ dependencies = [
  "memoffset",
  "tempfile",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "ui-demos"
-version = "0.1.0"
-dependencies = [
- "luau-ui",
- "luau-ui-gpui",
- "serde",
 ]
 
 [[package]]

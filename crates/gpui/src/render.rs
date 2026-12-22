@@ -432,7 +432,7 @@ impl ComponentView {
 }
 
 fn trace(phase: &str, node: &Node) {
-    if std::env::var_os("LUAU_UI_TRACE").is_some() {
+    if std::env::var_os("LOUVRE_UI_TRACE").is_some() {
         if let Some(key) = node.component_keys.last() {
             eprintln!("component-{phase}: {key}");
         } else {

@@ -1,5 +1,5 @@
-use luau_ui::{Host, Result};
-use luau_ui_gpui::Desktop;
+use louvre_gpui::Desktop;
+use louvre_ui::{Host, Result};
 
 fn main() -> Result<()> {
     let desktop = Desktop::new();
@@ -15,14 +15,14 @@ fn main() -> Result<()> {
     });
     let panel;
     let source = match example.as_str() {
-        "editor" => ui_demos::EDITOR,
+        "editor" => louvre_demos::EDITOR,
         "orders" => {
-            ui_demos::orders::register(&mut host)?;
-            ui_demos::ORDERS
+            louvre_demos::orders::register(&mut host)?;
+            louvre_demos::ORDERS
         }
-        "todo" | "ui-demos" => ui_demos::TODO,
+        "todo" | "louvre-demos" => louvre_demos::TODO,
         "tools" => {
-            let panels = ui_demos::tools::Panels::new(args.next().map(Into::into));
+            let panels = louvre_demos::tools::Panels::new(args.next().map(Into::into));
             let handle = desktop.handle();
             panels.register(&mut host, move |source| {
                 if let Err(err) = handle.reload(source) {
@@ -33,7 +33,7 @@ fn main() -> Result<()> {
             &panel
         }
         _ => {
-            return Err(luau_ui::Error::new(
+            return Err(louvre_ui::Error::new(
                 "expected todo, orders, editor or tools",
             ));
         }

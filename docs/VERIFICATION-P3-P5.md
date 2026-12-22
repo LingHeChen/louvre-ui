@@ -1,6 +1,15 @@
-# P3–P5 验收记录
+# Louvre UI · P3–P5 验收记录
 
 本轮在 Apple M4、macOS 27.0.1、Rust 1.97.0 上验证。框架使用 GPUI 0.2.2、mlua 0.12.3、Luau 0.748。上轮的[控件、输入和渲染基线](VERIFICATION.md)保留供对照。
+
+## 更名后的复测
+
+下文的命令与包名使用 Louvre UI 的当前名称。P3–P5 的历史测试数、性能和文件体积保留当时的实测值。
+
+- 在 `louvre-ui` 目录运行完整检查，通过 75 项，含新增的 CLI 与脚手架命名测试和 SDK 配置迁移测试。无窗口检查通过 65 项。Windows x64 GNU 的全目标编译检查通过，未在 Windows 上运行。
+- 在独立目录构建 README 桌面应用，执行模块文档的 Rust 示例。通过 `cargo install` 将 `louvre-cli` 安装到临时目录，`louvre-ui --version` 输出 `louvre-ui 0.1.0`。
+- 新命令成功加载旧版脚手架生成的应用和插件。使用 `sdk` 切换默认类型目录后，启用插件时检查到 14 个节点，停用后 8 个，重新启用后恢复 14 个。自定义配置和手写文件的保护测试通过。
+- 五个 macOS 示例均重新构建并通过包信息校验。打开 `Louvre UI - Workbench.app`，窗口标题显示“写作台 · Louvre UI”。选中 300 字目标后进度从 79% 变为 52%。
 
 ## 复现
 
@@ -10,15 +19,15 @@
 scripts/check.sh --core
 scripts/check.sh
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --all-features --no-deps
-cargo run --locked --release -p ui-demos --bin benchmark -- 5
-cargo build --locked --release -p luau-ui --example embedded
-cargo build --locked --release -p ui-demos --features desktop --bin ui-demos
-cargo build --locked --release -p luau-ui-cli --features desktop
-target/release/luau-ui check examples/workbench --types
-target/release/luau-ui inspect examples/workbench --json
+cargo run --locked --release -p louvre-demos --bin benchmark -- 5
+cargo build --locked --release -p louvre-ui --example embedded
+cargo build --locked --release -p louvre-demos --features desktop --bin louvre-demos
+cargo build --locked --release -p louvre-cli --features desktop
+target/release/louvre-ui check examples/workbench --types
+target/release/louvre-ui inspect examples/workbench --json
 ```
 
-完整检查通过 73 项，含文档测试。Rustfmt、Clippy 全目标 `-D warnings`、Rustdoc、Luau SDK、生成的脚手架和示例严格类型检查均通过。Cargo 提示上游 `block 0.1.6` 和 `proc-macro-error2 2.0.1` 存在未来兼容性问题。
+P3–P5 初次验收通过 73 项，含文档测试。Rustfmt、Clippy 全目标 `-D warnings`、Rustdoc、Luau SDK、生成的脚手架和示例严格类型检查均通过。Cargo 提示上游 `block 0.1.6` 和 `proc-macro-error2 2.0.1` 存在未来兼容性问题。
 
 | 范围 | 项数 | 重点 |
 | --- | ---: | --- |
@@ -77,8 +86,8 @@ target/release/luau-ui inspect examples/workbench --json
 | 目标 | P0–P2 字节 | P3–P5 字节 | 当前 MiB | 变化 |
 | --- | ---: | ---: | ---: | ---: |
 | 只依赖核心的 `embedded` 示例 | 2,450,384 | 2,800,672 | 2.67 | +14.30% |
-| 四个原生示例共用的 `ui-demos` | 10,505,968 | 10,789,552 | 10.29 | +2.70% |
-| 含桌面后端的 `luau-ui` CLI | — | 11,258,384 | 10.74 | 新增 |
+| 四个原生示例共用的 `louvre-demos` | 10,505,968 | 10,789,552 | 10.29 | +2.70% |
+| 含桌面后端的 `louvre-ui` CLI | — | 11,258,384 | 10.74 | 新增 |
 
 ## 验证边界
 

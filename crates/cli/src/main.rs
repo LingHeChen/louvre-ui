@@ -18,16 +18,25 @@ fn fail(path: &Path, error: impl std::fmt::Display) -> Fail {
 }
 
 const HELP: &str = "\
-luau-ui new DIRECTORY [--plugin]   Create a typed app or local plugin
-luau-ui plugin list [--project DIR]
-luau-ui plugin add SOURCE [--grant NAME ...] [--project DIR]
-luau-ui plugin enable|disable|remove ID [--project DIR]
-luau-ui plugin grant|revoke ID NAME [--project DIR]
-luau-ui sdk [DIRECTORY]            Install or refresh editor types
-luau-ui check [DIRECTORY] [--types]  Check a project or standalone plugin, optionally run luau-analyze
-luau-ui inspect [DIRECTORY] [--json] Inspect the first headless frame
-luau-ui run [DIRECTORY]            Run a desktop app
-luau-ui dev [DIRECTORY]            Watch and reload, Cmd/Ctrl+Shift+I toggles inspector";
+Louvre UI — Native desktop interfaces with Rust and Luau
+
+Usage
+  louvre-ui new DIRECTORY [--plugin]                  Create a typed project
+  louvre-ui sdk [DIRECTORY]                          Install or refresh editor types
+  louvre-ui check [DIRECTORY] [--types]              Validate a project or plugin
+  louvre-ui inspect [DIRECTORY] [--json]             Inspect the first headless frame
+  louvre-ui run [DIRECTORY]                          Run a desktop app
+  louvre-ui dev [DIRECTORY]                          Watch and reload (Cmd/Ctrl+Shift+I to inspect)
+
+Local plugins
+  louvre-ui plugin list [--project DIR]
+  louvre-ui plugin add SOURCE [--grant NAME ...] [--project DIR]
+  louvre-ui plugin enable|disable|remove ID [--project DIR]
+  louvre-ui plugin grant|revoke ID NAME [--project DIR]
+
+Options
+  -h, --help     Print this help
+  -V, --version  Print version";
 
 fn run() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
@@ -48,7 +57,7 @@ fn run() -> Result<()> {
         return Ok(());
     }
     if matches!(command, "--version" | "-V") {
-        println!("luau-ui {}", env!("CARGO_PKG_VERSION"));
+        println!("{} {}", env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if command == "plugin" {
@@ -77,14 +86,14 @@ fn run() -> Result<()> {
         "new" if flag => catalog::scaffold(&path)?,
         "new" => {
             project::scaffold(&path)?;
-            println!("Created {}. Run luau-ui dev {:?}", path.display(), path);
+            println!("Created {}. Run louvre-ui dev {:?}", path.display(), path);
         }
         "sdk" => project::sdk(&path)?,
         "check"
             if !path.join("ui.json").try_exists()? && path.join("plugin.json").try_exists()? =>
         {
             let plugin = catalog::load(&path)?;
-            let api = luau_ui_plugins::Version::parse(luau_ui_plugins::API_VERSION)?;
+            let api = louvre_plugins::Version::parse(louvre_plugins::API_VERSION)?;
             if !plugin.manifest().api.matches(&api) {
                 return Err(
                     format!("requires API {}, host is {api}", plugin.manifest().api).into(),
@@ -120,7 +129,8 @@ fn run() -> Result<()> {
         #[cfg(not(feature = "desktop"))]
         "dev" | "run" => {
             return Err(
-                "desktop support requires cargo build -p luau-ui-cli --features desktop".into(),
+                "desktop support requires cargo build --locked -p louvre-cli --features desktop"
+                    .into(),
             );
         }
         _ => return Err(format!("unknown command: {command}\n{HELP}").into()),

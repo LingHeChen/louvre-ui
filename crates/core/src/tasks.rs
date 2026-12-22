@@ -232,7 +232,7 @@ impl Scheduler {
             self.outstanding += 1;
             workers.running.fetch_add(1, Ordering::AcqRel);
             let spawn = std::thread::Builder::new()
-                .name("ui-worker".into())
+                .name("louvre-worker".into())
                 .spawn(move || {
                     let result = catch_unwind(AssertUnwindSafe(|| work(token)))
                         .unwrap_or_else(|_| Err(Error::new("host task panicked")));

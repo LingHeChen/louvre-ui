@@ -1,8 +1,8 @@
 //! Compare the same Luau script with and without component memoization.
 //! This measures event to committed immutable frame, not display latency.
-use luau_ui::{Event, Host, Result, headless::Headless};
+use louvre_demos::{ORDERS, orders};
+use louvre_ui::{Event, Host, Result, headless::Headless};
 use std::time::Instant;
-use ui_demos::{ORDERS, orders};
 
 const WARMUP: usize = 100;
 const SAMPLES: usize = 2000;
@@ -74,10 +74,10 @@ fn main() -> Result<()> {
         .nth(1)
         .map(|s| s.parse::<usize>())
         .transpose()
-        .map_err(|_| luau_ui::Error::new("expected a positive number of rounds"))?
+        .map_err(|_| louvre_ui::Error::new("expected a positive number of rounds"))?
         .unwrap_or(1);
     if rounds == 0 {
-        return Err(luau_ui::Error::new("rounds must be positive"));
+        return Err(louvre_ui::Error::new("rounds must be positive"));
     }
     // Alternate the order to reduce bias from cold caches and CPU boost.
     for i in 0..rounds {

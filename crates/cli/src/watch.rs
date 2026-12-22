@@ -1,6 +1,6 @@
 use super::{Project, Result};
-use luau_ui::Error;
-use luau_ui_gpui::Desktop;
+use louvre_gpui::Desktop;
+use louvre_ui::Error;
 use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
@@ -66,7 +66,7 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
         }
     };
     std::thread::Builder::new()
-        .name("ui-watch".into())
+        .name("louvre-watch".into())
         .spawn(move || {
             let mut sent = initial;
             let mut previous = sent.clone();

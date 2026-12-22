@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 mode=${1:---desktop}
 case "$mode" in
-    --core) set -- -p luau-ui -p luau-ui-plugins -p luau-ui-cli -p ui-demos ;;
+    --core) set -- -p louvre-ui -p louvre-plugins -p louvre-cli -p louvre-demos ;;
     --desktop) set -- --workspace --all-features ;;
     *) echo "usage: scripts/check.sh [--core|--desktop]" >&2; exit 2 ;;
 esac
@@ -21,13 +21,13 @@ if [ -n "${LUAU_ANALYZE:-}" ]; then
 fi
 
 cargo fmt --all -- --check
-deps=$(cargo tree --locked -p luau-ui --edges normal,build --prefix none --format '{p}')
-if printf '%s\n' "$deps" | grep -E '^(gpui|luau-ui-gpui|luau-ui-plugins|luau-ui-cli|ui-demos|egui|accesskit) '; then
+deps=$(cargo tree --locked -p louvre-ui --edges normal,build --prefix none --format '{p}')
+if printf '%s\n' "$deps" | grep -E '^(gpui|louvre-gpui|louvre-plugins|louvre-cli|louvre-demos|egui|accesskit) '; then
     echo "unexpected desktop or demo dependency in the core library" >&2
     exit 1
 fi
-tools=$(cargo tree --locked -p luau-ui-cli --edges normal,build --prefix none --format '{p}')
-if printf '%s\n' "$tools" | grep -E '^(gpui|luau-ui-gpui|accesskit) '; then
+tools=$(cargo tree --locked -p louvre-cli --edges normal,build --prefix none --format '{p}')
+if printf '%s\n' "$tools" | grep -E '^(gpui|louvre-gpui|accesskit) '; then
     echo "unexpected native dependency in headless tools" >&2
     exit 1
 fi
@@ -50,7 +50,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-luau-ui = { path = "../../crates/core" }
+louvre-ui = { path = "../../crates/core" }
 
 [profile.dev]
 debug = 0
@@ -64,14 +64,14 @@ mkdir -p "$plugin_out/src"
 cp crates/plugins/examples/plugin_host.rs "$plugin_out/src/main.rs"
 cp Cargo.lock "$plugin_out/"
 sed -e 's/example-consumer/plugin-consumer/g' -e '/^\[dependencies\]/a\
-luau-ui-plugins = { path = "../../crates/plugins" }
+louvre-plugins = { path = "../../crates/plugins" }
 ' "$out/Cargo.toml" > "$plugin_out/Cargo.toml"
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}" cargo run --offline --manifest-path "$plugin_out/Cargo.toml"
 
 if [ -n "${LUAU_ANALYZE:-}" ]; then
     "$LUAU_ANALYZE" crates/core/luau/runtime/*.luau crates/core/luau/ui.luau crates/cli/sdk/*.luau
-    cargo run -q --locked -p luau-ui-cli -- check examples/workbench --types
+    cargo run -q --locked -p louvre-cli -- check examples/workbench --types
 else
     echo "SDK static analysis skipped. Set LUAU_ANALYZE to run it."
-    cargo run -q --locked -p luau-ui-cli -- check examples/workbench
+    cargo run -q --locked -p louvre-cli -- check examples/workbench
 fi

@@ -113,7 +113,7 @@ impl Resources {
         let (send, receive) = mpsc::channel::<Option<Instant>>();
         let wake = wake.clone();
         std::thread::Builder::new()
-            .name("ui-timers".into())
+            .name("louvre-timers".into())
             .spawn(move || {
                 let mut deadline: Option<Instant> = None;
                 loop {

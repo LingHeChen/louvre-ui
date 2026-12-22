@@ -9,9 +9,9 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
-luau-ui = { path = "crates/core" }
-luau-ui-gpui = { path = "crates/gpui" }
-luau-ui-plugins = { path = "crates/plugins" }
+louvre-ui = { path = "crates/core" }
+louvre-gpui = { path = "crates/gpui" }
+louvre-plugins = { path = "crates/plugins" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 async-channel = "2.5"

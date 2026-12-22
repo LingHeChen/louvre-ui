@@ -9,7 +9,7 @@ use gpui::{
     TextRun, UTF16Selection, UnderlineStyle, Window, div, fill, point, prelude::*, px, relative,
     rgba, size,
 };
-use luau_ui::editing::{EditSession, Motion};
+use louvre_ui::editing::{EditSession, Motion};
 use std::ops::Range;
 
 pub(super) struct TextInput {

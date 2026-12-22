@@ -1,4 +1,4 @@
-use luau_ui::editing::{Editor, Motion};
+use louvre_ui::editing::{Editor, Motion};
 
 #[test]
 fn chinese_preedit_over_a_selection_tracks_utf16_and_undo_as_one_edit() {

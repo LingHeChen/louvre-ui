@@ -1,5 +1,5 @@
 //! The inspector omits text, input contents, host data and row values.
-use luau_ui::{Node, Runtime, headless::Headless};
+use louvre_ui::{Node, Runtime, headless::Headless};
 use serde_json::{Value, json};
 
 pub(super) fn inspect(app: &Runtime, as_json: bool) {

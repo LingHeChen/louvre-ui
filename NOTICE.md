@@ -1,6 +1,6 @@
-# 来源与许可说明
+# Louvre UI 来源与许可说明
 
-本工作区用于独立开发和本地验收，Cargo 包暂时关闭发布。`luau-ui` 是工程占位名。尚未为整个新项目另外选定发行许可证。
+Louvre UI 的仓库名为 `louvre-ui`。工作区用于独立开发和本地验收，Cargo 包暂时关闭发布。尚未为整个新项目另外选定发行许可证。
 
 - Luau 响应式依赖图、路由、快照解析等代码沿用了 [LingHeChen/qingban](https://github.com/LingHeChen/qingban) 中的框架部分并作了改写。保留原项目的 [MITNC-1.0 声明和全文](docs/MITNC-1.0.txt)，包括原版权声明及第 2 节。
 - GPUI 视图、测量、文本缓存、虚拟表格等实现基于同一作者的本地 `mlua-gpui-demo` 原型重构，现以独立的 Rust 快照与事件接口连接宿主。构建和运行均不读取原型目录。

@@ -4,7 +4,7 @@ mod text;
 use super::*;
 use accesskit::{Action, ActionData, ActionRequest, NodeId, Role, Tree, TreeUpdate};
 use gpui::{Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels};
-use luau_ui::{Action as UiAction, Role as UiRole, Row, Rows};
+use louvre_ui::{Action as UiAction, Role as UiRole, Row, Rows};
 use std::collections::HashSet;
 
 #[derive(Clone, Default)]

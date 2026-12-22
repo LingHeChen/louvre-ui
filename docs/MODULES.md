@@ -1,4 +1,4 @@
-# 动态模块、权限与资源
+# Louvre UI · 动态模块、权限与资源
 
 ## 两种加载方式
 
@@ -8,10 +8,10 @@
 
 ## 最小 Rust 宿主
 
-只依赖 `luau-ui` 核心即可运行下面的代码。应用不需要了解模块的内部组件结构。
+只依赖 `louvre-ui` 核心即可运行下面的代码。应用不需要了解模块的内部组件结构。
 
 ```rust
-use luau_ui::{Bundle, Event, Host, Module, Result};
+use louvre_ui::{Bundle, Event, Host, Module, Result};
 
 fn main() -> Result<()> {
     let mut host = Host::new();

@@ -1,21 +1,21 @@
 [package]
-name = "luau-ui-cli"
+name = "louvre-cli"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Project scaffolding, validation and development tools for Luau UI"
+description = "Project scaffolding, validation and development tools for Louvre UI"
 
 [[bin]]
-name = "luau-ui"
+name = "louvre-ui"
 path = "src/main.rs"
 
 [features]
-desktop = ["dep:luau-ui-gpui"]
+desktop = ["dep:louvre-gpui"]
 
 [dependencies]
-luau-ui.workspace = true
-luau-ui-plugins.workspace = true
-luau-ui-gpui = { workspace = true, optional = true }
+louvre-ui.workspace = true
+louvre-plugins.workspace = true
+louvre-gpui = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 tempfile = "3"

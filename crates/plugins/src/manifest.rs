@@ -1,5 +1,5 @@
 use crate::{Version, VersionReq};
-use luau_ui::{Bundle, Error, Module, Result};
+use louvre_ui::{Bundle, Error, Module, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 

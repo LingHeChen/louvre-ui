@@ -1,5 +1,5 @@
-use luau_ui::{Bundle, Event, Host, Result};
-use luau_ui_plugins::{Access, Plugin, Registry};
+use louvre_plugins::{Access, Plugin, Registry};
+use louvre_ui::{Bundle, Event, Host, Result};
 use serde_json::{Value, json};
 use std::rc::Rc;
 
@@ -186,7 +186,7 @@ fn updates_preserve_a_separate_host_module_even_when_all_plugins_are_removed() -
     let mut r = registry();
     r.register(package(spec("sample"), CODE)?, Access::enabled())?;
     let mut app = r.start(&Host::new(), Bundle::single(ROOT)?)?;
-    app.mount_module(luau_ui::Module::new(
+    app.mount_module(louvre_ui::Module::new(
         "local",
         "panels",
         Bundle::single(CODE)?,

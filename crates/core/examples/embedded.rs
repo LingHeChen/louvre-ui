@@ -1,6 +1,6 @@
 //! This example also builds unchanged outside the workspace. It only needs
 //! the public core package and the standard library.
-use luau_ui::{Event, Frame, Host, Renderer, Result, headless::Headless};
+use louvre_ui::{Event, Frame, Host, Renderer, Result, headless::Headless};
 
 struct Output;
 impl Renderer for Output {

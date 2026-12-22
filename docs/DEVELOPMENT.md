@@ -1,10 +1,11 @@
-# 项目、类型提示与调试
+# Louvre UI · 项目、类型提示与调试
 
-从仓库根目录构建一次 CLI，即可用同一个程序运行不同的本地 Luau 项目。下面的命令使用 POSIX shell。Windows 上可把 `"$cli"` 替换为 `.\target\release\luau-ui.exe`。
+从 `louvre-ui` 仓库根目录构建 `louvre-cli`，生成的 `louvre-ui` 命令可以运行不同的本地 Luau 项目。下面的命令使用 POSIX shell。Windows 上可把 `"$cli"` 替换为 `.\target\release\louvre-ui.exe`。
 
 ```sh
-cargo build --locked --release -p luau-ui-cli --features desktop
-cli="$PWD/target/release/luau-ui"
+cargo build --locked --release -p louvre-cli --features desktop
+cli="$PWD/target/release/louvre-ui"
+"$cli" --help
 "$cli" new my-app
 "$cli" check my-app
 "$cli" inspect my-app --json
@@ -13,6 +14,16 @@ cli="$PWD/target/release/luau-ui"
 
 只需要检查和无窗口测试时，省略 `--features desktop` 即可。`new` 使用新目录，已有目录不会被覆盖。`run` 直接运行应用。`dev` 额外启用源码定位、文件监听和原生检查器。省略项目路径时默认使用当前目录。
 
+### 安装到本机
+
+也可以从仓库根目录安装桌面版 CLI。将 Cargo 的可执行文件目录加入 PATH 后，就可以在任意目录运行 `louvre-ui`。
+
+```sh
+cargo install --locked --path crates/cli --features desktop
+louvre-ui --version
+louvre-ui --help
+```
+
 ## 文件和类型
 
 | 文件 | 用途 |
@@ -20,7 +31,7 @@ cli="$PWD/target/release/luau-ui"
 | `ui.json` | 指定 `entry` 源文件与 `extensions` 扩展点映射 |
 | `src/main.luau` | 返回根控件或 `ui.app`，可以相对导入其他文件 |
 | `src/counter.luau` | 演示具名状态和独立组件 |
-| `.luaurc`、`.luau-ui/` | 将 `@sdk` 解析到生成的类型定义，供 Luau 编辑器和静态分析器使用 |
+| `.luaurc`、`.louvre-ui/` | 将 `@sdk` 解析到生成的类型定义，供 Luau 编辑器和静态分析器使用 |
 | `plugins.json`、`plugins/` | 可选的宿主授权表与插件代码，详见[插件管理](PLUGINS.md) |
 
 编辑器需要支持 Luau 与 `.luaurc` 别名。启用 `--!strict`，用 `require("@sdk/ui")` 和 `require("@sdk/host")` 获得状态泛型、控件属性、样式、事件和宿主 API 提示。可以用 `"$cli" sdk my-app` 刷新生成的定义。命令会拒绝覆盖手写文件或已有的不同别名配置。运行时始终使用二进制内嵌的 SDK，生成的文件只用于分析。
@@ -43,6 +54,12 @@ return ui.Button {
 "$cli" check examples/workbench --types
 "$cli" check examples/workbench/plugins/goal --types
 ```
+
+## 已有工程如何更新
+
+现有工程的 `ui.json`、`plugins.json`、`require("@sdk/ui")` 和 `require("@sdk/host")` 沿用原格式。先执行 `"$cli" check my-app`，再执行 `"$cli" sdk my-app` 刷新类型文件。独立插件有自己的 `.luaurc` 时，可在对应目录上单独运行 `sdk`。
+
+对于旧版脚手架生成且未改动的默认配置，命令会写好 `.louvre-ui/` 下的类型文件，再将 `.luaurc` 的 `aliases.sdk` 指向 `./.louvre-ui`。旧目录保留。若使用自定义路径，命令会保留原配置并提示调整。应用源码、插件授权和窗口标题仍由项目自身维护。
 
 ## 热更新如何工作
 

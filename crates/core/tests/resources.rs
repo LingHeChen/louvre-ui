@@ -1,4 +1,4 @@
-use luau_ui::{Event, Host, Result};
+use louvre_ui::{Event, Host, Result};
 use std::{
     cell::RefCell,
     rc::Rc,

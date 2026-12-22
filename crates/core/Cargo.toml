@@ -1,9 +1,9 @@
 [package]
-name = "luau-ui"
+name = "louvre-ui"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Renderer-independent Luau UI runtime and deterministic headless renderer"
+description = "Renderer-independent Louvre UI runtime and deterministic headless renderer"
 
 [dependencies]
 mlua = { version = "=0.12.3", features = ["luau", "serde", "error-send"] }

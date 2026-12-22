@@ -345,7 +345,7 @@ fn desktop_reload_rejects_broken_code_then_swaps_views_and_callbacks(cx: &mut Te
 
 #[gpui::test]
 fn module_reload_reflows_native_slots_routes_clicks_and_keeps_focus(cx: &mut TestAppContext) {
-    use luau_ui::{Bundle, Module};
+    use louvre_ui::{Bundle, Module};
     const COUNTER: &str = r#"local ui=require("ui")
         local c=ui.state(0,"counter")
         return ui.Button{id="tap",style={height=40,width=120},
