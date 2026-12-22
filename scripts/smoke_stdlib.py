@@ -233,9 +233,18 @@ def exercise(command, cwd, env, probe, rounds, reports, project, keys):
                                        timeout=6, check=True)
                         fired = True
                     if keys and not clicked and "RIGHT_CLICK " + turn in data:
-                        subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Louvre Standard$",
-                                        "mousemove", "--window", "%1", "140", "100", "click", "3",
-                                        "sleep", "0.25", "key", "Down", "Return"], check=True, timeout=6)
+                        # On bare Xvfb windowfocus changes only keyboard focus. The
+                        # still-open child can obscure the middle of its parent.
+                        target = subprocess.check_output(
+                            ["xdotool", "search", "--onlyvisible", "--pid", str(child.pid),
+                             "--all", "--name", "^Louvre Standard$"], text=True, timeout=5).strip().splitlines()
+                        require(len(target) == 1, f"ambiguous main window: {target}")
+                        win = target[0]
+                        subprocess.run(["xdotool", "windowraise", win, "windowfocus", "--sync", win,
+                                        "mousemove", "--window", win, "30", "80", "sleep", "0.1",
+                                        "getmouselocation", "--shell", "click", "3",
+                                        "sleep", "0.25", "key", "--delay", "80", "Down", "Return"],
+                                       check=True, timeout=6)
                         clicked = True
                     if keys and not dismissed and "DISMISS " + turn in data:
                         subprocess.run(["xdotool", "sleep", "0.25", "key", "Escape"], check=True, timeout=6)

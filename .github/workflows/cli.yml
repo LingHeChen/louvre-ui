@@ -30,7 +30,7 @@ jobs:
       fail-fast: false
       matrix: &platforms
         include:
-          - {os: macos-26, worker_os: macos-15-intel, target: aarch64-apple-darwin, platform: macos-arm64}
+          - {os: macos-15, worker_os: macos-15-intel, target: aarch64-apple-darwin, platform: macos-arm64}
           - {os: macos-15-intel, target: x86_64-apple-darwin, platform: macos-x64}
           - {os: windows-2025, target: x86_64-pc-windows-msvc, platform: windows-x64}
           - {os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, platform: linux-x64}
@@ -103,7 +103,7 @@ jobs:
             libwayland-dev libx11-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libxrandr-dev libxi-dev \
             libvulkan-dev mesa-vulkan-drivers libegl-dev libssl-dev \
-            xvfb xauth xdotool dbus-x11 fonts-dejavu-core fonts-noto-cjk
+            xvfb xauth xdotool dbus-x11 python3-dbus python3-gi fonts-dejavu-core fonts-noto-cjk
       - name: Select Xcode with Metal
         if: runner.os == 'macOS'
         run: |
@@ -186,6 +186,7 @@ jobs:
               dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_packages.py "$cli" registry --desktop
               dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_stdlib.py "$cli" --desktop --ci-clipboard --hotkey --keys
               dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_profiles.py "$cli" --desktop
+              /usr/bin/python3 -B scripts/smoke_portal.py "$cli"
               ;;
             macOS)
               # Hosted Mac VMs do not guarantee hardware Metal or a logged-in GUI.
