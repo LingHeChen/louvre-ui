@@ -34,6 +34,10 @@ pub struct Manifest {
     pub entry: String,
     #[serde(default)]
     pub package: Package,
+    #[serde(default, skip_serializing_if = "environment_empty")]
+    pub env: crate::stdlib::Environment,
+    #[serde(default, skip_serializing_if = "permissions_empty")]
+    pub permissions: crate::stdlib::Permissions,
     #[serde(default)]
     pub extensions: BTreeMap<String, String>,
     #[serde(default)]
@@ -46,6 +50,13 @@ pub struct Manifest {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub native_dependencies: BTreeMap<String, crate::deps::Dependency>,
+}
+
+fn environment_empty(e: &crate::stdlib::Environment) -> bool {
+    *e == Default::default()
+}
+fn permissions_empty(e: &crate::stdlib::Permissions) -> bool {
+    *e == Default::default()
 }
 
 fn default_entry() -> String {

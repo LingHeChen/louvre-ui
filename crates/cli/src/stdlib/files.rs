@@ -1,0 +1,311 @@
+//! Resolve paths relative to directory handles. The permission check is also
+//! used by HTTP uploads and downloads, not just the public fs module.
+use super::{Host, Result, Settings, Value, error, json, string};
+use base64::{Engine, engine::general_purpose::STANDARD as B64};
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, OpenOptions},
+};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{ErrorKind, Read, Write},
+    path::{Component, Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+const MAX: usize = 8 * 1024 * 1024;
+
+struct Root {
+    absolute: PathBuf,
+    dir: Dir,
+    writable: bool,
+}
+pub struct Storage {
+    pub data: PathBuf,
+    roots: Vec<Root>,
+    dirs: BTreeMap<String, PathBuf>,
+    settings: Dir,
+    lock: Mutex<()>,
+    _preview: Option<tempfile::TempDir>,
+}
+
+fn root_handle(path: &Path) -> Result<Dir> {
+    crate::project::directory(path)?;
+    Ok(Dir::open_ambient_dir(path, ambient_authority())?)
+}
+fn regular(dir: &Dir, path: &Path) -> Result<bool> {
+    match dir.symlink_metadata(path) {
+        Ok(m) if m.is_file() => Ok(true),
+        Ok(_) => Err("expected regular file".into()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+fn read_file(dir: &Dir, path: &Path) -> Result<Vec<u8>> {
+    if !regular(dir, path)? {
+        return Err("file not found".into());
+    }
+    let mut out = Vec::new();
+    dir.open(path)?.take(MAX as u64 + 1).read_to_end(&mut out)?;
+    if out.len() > MAX {
+        return Err("file exceeds 8 MiB".into());
+    }
+    Ok(out)
+}
+fn safe_write(dir: &Dir, path: &Path, data: &[u8]) -> Result<()> {
+    if data.len() > MAX {
+        return Err("file exceeds 8 MiB".into());
+    }
+    let name = Path::new(path.file_name().ok_or("missing file name")?);
+    let parent = path
+        .parent()
+        .filter(|x| !x.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let dest = dir.open_dir(parent)?;
+    regular(&dest, name)?;
+    let temp = format!(".louvre-{}.tmp", uuid::Uuid::new_v4());
+    let mut file = dest.open_with(&temp, OpenOptions::new().write(true).create_new(true))?;
+    let result = (|| -> Result<()> {
+        file.write_all(data)?;
+        file.sync_all()?;
+        drop(file);
+        dest.rename(&temp, &dest, name)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = dest.remove_file(temp);
+    }
+    result
+}
+
+impl Storage {
+    pub fn new(config: &Settings, base: Option<&Path>) -> Result<Self> {
+        let preview = if base.is_none() {
+            Some(tempfile::tempdir()?)
+        } else {
+            None
+        };
+        let root = match base {
+            Some(dir) => dir.to_owned(),
+            None => preview.as_ref().unwrap().path().canonicalize()?,
+        };
+        fs::create_dir_all(&root)?;
+        let rootdir = root_handle(&root)?;
+        let mut dirs = BTreeMap::new();
+        let mut roots = Vec::new();
+        for (name, folder) in [("appData", "files"), ("cache", "cache"), ("temp", "temp")] {
+            rootdir.create_dir_all(folder)?;
+            let path = root.join(folder);
+            dirs.insert(name.to_owned(), path.clone());
+            roots.push(Root {
+                absolute: path,
+                dir: rootdir.open_dir(folder)?,
+                writable: true,
+            });
+        }
+        let data = root.join("files");
+        rootdir.create_dir_all("settings")?;
+        let settings = rootdir.open_dir("settings")?;
+        for (name, path) in [
+            ("home", dirs::home_dir()),
+            ("desktop", dirs::desktop_dir()),
+            ("documents", dirs::document_dir()),
+            ("downloads", dirs::download_dir()),
+            ("pictures", dirs::picture_dir()),
+            ("project", config.project.clone()),
+        ] {
+            if let Some(dir) = path {
+                dirs.insert(name.to_owned(), dir);
+            }
+        }
+        for key in config.permissions.read.union(&config.permissions.write) {
+            if !matches!(
+                key.as_str(),
+                "desktop" | "documents" | "downloads" | "pictures" | "project"
+            ) {
+                return Err(format!("unsupported directory permission {key}").into());
+            }
+            if key == "project" && config.permissions.write.contains(key) {
+                return Err("project directory is read-only".into());
+            }
+            if key != "project" && preview.is_some() {
+                continue;
+            }
+            if let Some(dir) = dirs.get(key).filter(|d| d.is_dir()) {
+                roots.push(Root {
+                    absolute: dir.clone(),
+                    dir: root_handle(dir)?,
+                    writable: config.permissions.write.contains(key),
+                });
+            }
+        }
+        roots.sort_by_key(|r| std::cmp::Reverse(r.absolute.components().count()));
+        Ok(Self {
+            data,
+            roots,
+            dirs,
+            settings,
+            lock: Mutex::new(()),
+            _preview: preview,
+        })
+    }
+    fn resolve(&self, path: &str, write: bool) -> Result<(&Dir, PathBuf)> {
+        let raw = Path::new(path);
+        if path.is_empty()
+            || path.contains('\0')
+            || raw.components().any(|p| matches!(p, Component::ParentDir))
+        {
+            return Err("invalid path or parent component".into());
+        }
+        let absolute = if raw.is_absolute() {
+            raw.to_owned()
+        } else {
+            self.data.join(raw)
+        };
+        for root in &self.roots {
+            if let Ok(rel) = absolute.strip_prefix(&root.absolute) {
+                if write && !root.writable {
+                    return Err("directory is read-only".into());
+                }
+                if rel
+                    .components()
+                    .any(|p| !matches!(p, Component::Normal(_) | Component::CurDir))
+                    || rel.to_string_lossy().contains(':')
+                {
+                    return Err("invalid relative path".into());
+                }
+                return Ok((
+                    &root.dir,
+                    if rel.as_os_str().is_empty() {
+                        PathBuf::from(".")
+                    } else {
+                        rel.to_owned()
+                    },
+                ));
+            }
+        }
+        Err("path is outside granted directories".into())
+    }
+    pub fn read(&self, path: &str) -> Result<Vec<u8>> {
+        let (dir, rel) = self.resolve(path, false)?;
+        read_file(dir, &rel)
+    }
+    pub fn write(&self, path: &str, bytes: &[u8]) -> Result<()> {
+        let (dir, rel) = self.resolve(path, true)?;
+        safe_write(dir, &rel, bytes)
+    }
+    fn operation(&self, req: Value) -> Result<Value> {
+        let path = string(&req, "path")?;
+        let op = string(&req, "op")?;
+        match op {
+            "read" => return Ok(B64.encode(self.read(path)?).into()),
+            "write" => {
+                let bytes = B64.decode(string(&req, "bytes")?)?;
+                self.write(path, &bytes)?;
+                return Ok(bytes.len().into());
+            }
+            _ => {}
+        }
+        let (dir, rel) = self.resolve(path, matches!(op, "mkdir" | "remove" | "rename"))?;
+        match op {
+            "list" => {
+                let mut names = Vec::new();
+                for entry in dir.read_dir(rel)? {
+                    if names.len() >= 10000 {
+                        return Err("directory exceeds 10000 entries".into());
+                    }
+                    names.push(
+                        entry?
+                            .file_name()
+                            .into_string()
+                            .map_err(|_| "non-UTF-8 file name")?,
+                    );
+                }
+                names.sort();
+                return Ok(json!(names));
+            }
+            "stat" => {
+                let meta = match dir.symlink_metadata(rel) {
+                    Ok(m) => m,
+                    Err(e) if e.kind() == ErrorKind::NotFound => {
+                        return Ok(json!({"exists":false}));
+                    }
+                    Err(e) => return Err(e.into()),
+                };
+                let modified = meta
+                    .modified()?
+                    .into_std()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default();
+                return Ok(
+                    json!({"exists":true,"size":meta.len(),"isDir":meta.is_dir(),"isFile":meta.is_file(),
+                    "modified":modified.as_millis() as u64,"stamp":format!("{}-{}",meta.len(),modified.as_nanos())}),
+                );
+            }
+            "mkdir" => dir.create_dir_all(rel)?,
+            "remove" => {
+                if !regular(dir, &rel)? {
+                    return Ok(false.into());
+                }
+                dir.remove_file(rel)?;
+            }
+            "rename" => {
+                let (dest, next) = self.resolve(string(&req, "to")?, true)?;
+                if !regular(dir, &rel)? || dest.symlink_metadata(&next).is_ok() {
+                    return Err("missing source or destination already exists".into());
+                }
+                dir.rename(rel, dest, next)?;
+            }
+            _ => return Err("unknown file operation".into()),
+        }
+        Ok(true.into())
+    }
+    fn store(&self, req: Value) -> Result<Value> {
+        let _lock = self.lock.lock().map_err(|_| "store unavailable")?;
+        let key = string(&req, "key")?;
+        if key.is_empty() || key.len() > 256 {
+            return Err("invalid store key".into());
+        }
+        let name = Path::new("store.json");
+        let mut data: BTreeMap<String, Value> = if regular(&self.settings, name)? {
+            serde_json::from_slice(&read_file(&self.settings, name)?)?
+        } else {
+            BTreeMap::new()
+        };
+        match string(&req, "op")? {
+            "get" => return Ok(json!({"found":data.contains_key(key),"value":data.get(key)})),
+            "set" => {
+                data.insert(
+                    key.to_owned(),
+                    req.get("value").ok_or("store value required")?.clone(),
+                );
+            }
+            "delete" => {
+                if data.remove(key).is_none() {
+                    return Ok(false.into());
+                }
+            }
+            _ => return Err("unknown store operation".into()),
+        }
+        safe_write(&self.settings, name, &serde_json::to_vec(&data)?)?;
+        Ok(true.into())
+    }
+}
+pub fn install(host: &mut Host, storage: Arc<Storage>) -> Result<()> {
+    let dirs = storage.dirs.clone();
+    host.register("std.dirs", move |_: ()| Ok(dirs.clone()))?;
+    let files = storage.clone();
+    host.register_task("std.fs", move |req, token| {
+        if token.is_cancelled() {
+            return Err(error("cancelled"));
+        }
+        files.operation(req).map_err(error)
+    })?;
+    host.register_task("std.store", move |req, token| {
+        if token.is_cancelled() {
+            return Err(error("cancelled"));
+        }
+        storage.store(req).map_err(error)
+    })?;
+    Ok(())
+}

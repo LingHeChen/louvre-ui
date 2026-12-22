@@ -268,6 +268,9 @@ pub struct Pool {
     data: Option<PathBuf>,
 }
 impl Pool {
+    pub(crate) fn data_dir(&self) -> Option<&Path> {
+        self.data.as_deref()
+    }
     #[cfg(feature = "desktop")]
     pub fn persistent(id: &str) -> Result<Self> {
         use sha2::{Digest, Sha256};

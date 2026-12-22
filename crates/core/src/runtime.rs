@@ -335,6 +335,23 @@ impl Runtime {
     pub fn reload(&mut self, source: &str) -> Result<Option<Error>> {
         self.reload_bundle(Bundle::single(source)?)
     }
+    /// Stage new root capabilities together with the bundle, keeping the old
+    /// host and mounted tree when an edit cannot be committed.
+    pub fn reconfigure(
+        &mut self,
+        mut host: Host,
+        root: Bundle,
+        modules: Vec<Module>,
+    ) -> Result<Option<Error>> {
+        host.bind_channels(&self.channels);
+        let previous = std::mem::replace(&mut self.host, host);
+        let result = self.apply(Some(root), modules, None);
+        if result.is_err() {
+            self.host = previous;
+        }
+        result
+    }
+
     pub fn reload_bundle(&mut self, bundle: Bundle) -> Result<Option<Error>> {
         self.apply(Some(bundle), self.modules.descriptors(), None)
     }

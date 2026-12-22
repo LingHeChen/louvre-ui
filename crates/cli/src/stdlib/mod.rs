@@ -1,0 +1,64 @@
+//! The CLI standard library. Luau owns the user-facing interfaces. System
+//! calls are implemented here and are only granted to the application host.
+mod config;
+mod data;
+mod files;
+mod process;
+mod system;
+use crate::{Result, native::Pool};
+#[cfg(feature = "desktop")]
+pub(crate) use config::DEV_FILES;
+pub(crate) use config::{Environment, Permissions, Settings};
+use louvre_ui::{Error, Host};
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+fn error(e: impl std::fmt::Display) -> Error {
+    Error::new(e.to_string())
+}
+
+pub(crate) fn configure(mut host: Host, settings: &Settings, pool: &Pool) -> Result<Host> {
+    macro_rules! libraries {
+        ($($name:literal),+ $(,)?)=> {
+            $(host.register_library($name,include_str!(concat!("luau/",$name,".luau")))?;)+
+        }
+    }
+    libraries!(
+        "env",
+        "app",
+        "dirs",
+        "path",
+        "fs",
+        "process",
+        "time",
+        "log",
+        "system",
+        "toml",
+        "base64",
+        "url",
+        "uuid",
+        "store",
+        "collection",
+        "i18n"
+    );
+    let live = pool.data_dir().is_some();
+    let env = settings.environment(live);
+    host.register("std.env", move |_: ()| Ok(env.clone()))?;
+    let app = json!({"name":settings.name,"version":settings.version,"identifier":settings.identifier,
+        "louvreVersion":env!("CARGO_PKG_VERSION")});
+    host.register("std.app", move |_: ()| Ok(app.clone()))?;
+    let storage = Arc::new(files::Storage::new(settings, pool.data_dir())?);
+    files::install(&mut host, storage.clone())?;
+    process::install(&mut host, settings, storage, live)?;
+    system::install(&mut host)?;
+    data::install(&mut host)?;
+    Ok(host)
+}
+
+fn string<'a>(data: &'a Value, name: &str) -> Result<&'a str> {
+    data.get(name)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("expected {name} string").into())
+}
+#[cfg(test)]
+mod tests;

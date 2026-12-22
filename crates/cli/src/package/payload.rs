@@ -36,6 +36,7 @@ struct Contribution {
 pub struct Payload {
     cli: String,
     pub metadata: Metadata,
+    settings: crate::stdlib::Settings,
     entry: String,
     app: EncodedFiles,
     imports: louvre_ui::Imports,
@@ -114,6 +115,13 @@ impl Payload {
         base: &Path,
         assets: &[String],
     ) -> Result<Self> {
+        let manifest = (!project.single)
+            .then(|| crate::manifest::load(base))
+            .transpose()?;
+        let mut settings = crate::stdlib::Settings::read(base, manifest.as_ref(), true)?;
+        settings.name = metadata.name.clone();
+        settings.version = metadata.version.clone();
+        settings.identifier = metadata.identifier.clone();
         let mut plugins = BTreeMap::new();
         let mut modules = Vec::new();
         for module in project.plugins.modules() {
@@ -131,6 +139,7 @@ impl Payload {
         Ok(Self {
             cli: VERSION.into(),
             metadata,
+            settings,
             entry: project.app.entry().to_owned(),
             app: compile(&project.app)?,
             imports: project.app.imports().clone(),
@@ -184,7 +193,7 @@ impl Payload {
                 .fold(Module::new(item.id, item.slot, bundle), Module::grant);
             modules.push(module);
         }
-        let host = pool.bind(Project::host()?)?;
+        let host = crate::stdlib::configure(pool.bind(Project::host()?)?, &self.settings, pool)?;
         let runtime = pool.stage(&self.native, || host.load_project(root, modules))?;
         Ok((runtime, decode(self.images)?))
     }

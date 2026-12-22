@@ -8,6 +8,7 @@ mod native;
 mod package;
 mod project;
 mod scripts;
+mod stdlib;
 #[cfg(feature = "desktop")]
 mod watch;
 

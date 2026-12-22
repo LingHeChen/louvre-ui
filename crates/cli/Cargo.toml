@@ -30,6 +30,13 @@ toml_edit = "0.25"
 ureq = { version = "=3.2.0", default-features = false, features = ["rustls", "socks-proxy"] }
 url = "2"
 louvre-native = { path = "../native-sdk" }
+chrono = { version = "0.4.45", default-features = false, features = ["clock","std"] }
+dirs = "5.0"
+sys-locale = "0.3"
+uuid = {version = "1", features = ["v4"]}
+percent-encoding = "2"
+cap-std = "4"
+sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 
 [build-dependencies]
 flate2 = "1"

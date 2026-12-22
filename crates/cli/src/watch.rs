@@ -93,6 +93,10 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
                 }
                 let current = read();
                 if current != sent && current == previous {
+                    let settings_changed = match (&sent, &current) {
+                        (Ok(old), Ok(new)) => old.settings != new.settings,
+                        _ => true,
+                    };
                     let next = current.clone();
                     let pool = pool.clone();
                     if handle
@@ -100,8 +104,20 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
                             // Permission revocation must outlive a failed reload.
                             pool.retire_revoked();
                             let project = next.map_err(Error::new)?;
+                            let host = settings_changed
+                                .then(|| project.configured_host(&pool))
+                                .transpose()
+                                .map_err(|err| Error::new(err.to_string()))?;
                             let warning = pool.stage(&project.installed.native, || {
-                                project.plugins.apply(app, Some(project.app))
+                                if let Some(host) = host {
+                                    app.reconfigure(
+                                        host,
+                                        project.app,
+                                        project.plugins.modules().to_vec(),
+                                    )
+                                } else {
+                                    project.plugins.apply(app, Some(project.app))
+                                }
                             })?;
                             eprintln!("Reloaded · {}", app.frame().title);
                             Ok(warning)

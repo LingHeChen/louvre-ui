@@ -54,8 +54,10 @@ impl Host {
     /// and receive only the individual capabilities on their allowlist.
     pub fn register_library(&mut self, name: &'static str, source: &'static str) -> Result<()> {
         if self.restricted
-            || name.is_empty()
-            || !name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+            || !name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
             || matches!(
                 name,
                 "ui" | "host" | "task" | "state" | "timer" | "event" | "router"
@@ -85,6 +87,24 @@ impl Host {
             Capability::Query(Rc::new(move |lua, arg| {
                 let result = call(lua.from_value(arg)?).map_err(mlua::Error::external)?;
                 lua.to_value(&result)
+            })),
+        )
+    }
+
+    /// A binary-safe transform for strings. No UTF-8 or JSON conversion.
+    pub fn register_bytes(
+        &mut self,
+        name: &str,
+        call: impl Fn(&[u8]) -> Result<Vec<u8>> + 'static,
+    ) -> Result<()> {
+        self.insert(
+            name,
+            Capability::Query(Rc::new(move |lua, arg| {
+                let bytes = arg
+                    .as_string()
+                    .ok_or_else(|| mlua::Error::runtime("expected a byte string"))?;
+                let value = call(&bytes.as_bytes()).map_err(mlua::Error::external)?;
+                Ok(Value::String(lua.create_string(value)?))
             })),
         )
     }

@@ -17,15 +17,31 @@ use std::{
     process::Command,
 };
 
-const SDK: [(&str, &str); 8] = [
+const SDK: [(&str, &str); 24] = [
+    ("app.luau", include_str!("../sdk/app.luau")),
+    ("base64.luau", include_str!("../sdk/base64.luau")),
+    ("collection.luau", include_str!("../sdk/collection.luau")),
+    ("dirs.luau", include_str!("../sdk/dirs.luau")),
+    ("env.luau", include_str!("../sdk/env.luau")),
     ("event.luau", include_str!("../sdk/event.luau")),
+    ("fs.luau", include_str!("../sdk/fs.luau")),
     ("globals.luau", include_str!("../sdk/globals.luau")),
     ("host.luau", include_str!("../sdk/host.luau")),
+    ("i18n.luau", include_str!("../sdk/i18n.luau")),
+    ("log.luau", include_str!("../sdk/log.luau")),
+    ("path.luau", include_str!("../sdk/path.luau")),
+    ("process.luau", include_str!("../sdk/process.luau")),
     ("router.luau", include_str!("../sdk/router.luau")),
     ("state.luau", include_str!("../sdk/state.luau")),
+    ("store.luau", include_str!("../sdk/store.luau")),
+    ("system.luau", include_str!("../sdk/system.luau")),
     ("task.luau", include_str!("../sdk/task.luau")),
+    ("time.luau", include_str!("../sdk/time.luau")),
     ("timer.luau", include_str!("../sdk/timer.luau")),
+    ("toml.luau", include_str!("../sdk/toml.luau")),
     ("ui.luau", include_str!("../sdk/ui.luau")),
+    ("url.luau", include_str!("../sdk/url.luau")),
+    ("uuid.luau", include_str!("../sdk/uuid.luau")),
 ];
 
 pub(super) fn directory(path: &Path) -> Result<()> {
@@ -108,7 +124,8 @@ pub(super) struct Project {
     pub plugins: Plan,
     pub package: Package,
     pub installed: crate::deps::Installed,
-    single: bool,
+    pub settings: crate::stdlib::Settings,
+    pub(super) single: bool,
 }
 
 pub(super) fn is_script(path: &Path) -> bool {
@@ -128,6 +145,7 @@ impl Project {
                 plugins: Registry::new().resolve()?,
                 package: Package::default(),
                 installed: Default::default(),
+                settings: crate::stdlib::Settings::read(root, None, false)?,
                 single: true,
             });
         }
@@ -141,6 +159,7 @@ impl Project {
         addition: Option<&Plugin>,
     ) -> Result<Self> {
         let config = manifest::load(root)?;
+        let settings = crate::stdlib::Settings::read(root, Some(&config), false)?;
         let mut sources = sources(root)?;
         let (installed, imports) = crate::deps::load(root, &config, &mut sources)?;
         let app = Bundle::new(config.entry, sources)?
@@ -154,7 +173,11 @@ impl Project {
             if !access.enabled {
                 continue;
             }
-            if access.grants.iter().any(|s| s.starts_with("native.")) {
+            if access
+                .grants
+                .iter()
+                .any(|s| s.starts_with("native.") || s.starts_with("std."))
+            {
                 return Err("native package calls are reserved for the root application".into());
             }
             let plugin = if let Some(plugin) = addition.filter(|p| p.manifest().id == *id) {
@@ -173,6 +196,7 @@ impl Project {
             app,
             plugins: registry.resolve()?,
             package: config.package,
+            settings,
             installed,
             single: false,
         })
@@ -192,10 +216,13 @@ impl Project {
         self.start_with(&crate::native::Pool::default())
     }
 
+    pub fn configured_host(&self, pool: &crate::native::Pool) -> Result<Host> {
+        crate::stdlib::configure(pool.bind(Self::host()?)?, &self.settings, pool)
+    }
     pub fn start_with(&self, pool: &crate::native::Pool) -> Result<Runtime> {
         pool.stage(&self.installed.native, || {
-            Ok(pool
-                .bind(Self::host()?)?
+            Ok(self
+                .configured_host(pool)?
                 .load_project(self.app.clone(), self.plugins.modules().to_vec())?)
         })
     }
@@ -217,6 +244,7 @@ impl Project {
             root.join("louvre.lock"),
         ]);
         paths.extend(self.installed.watched.iter().cloned());
+        paths.extend(crate::stdlib::DEV_FILES.map(|path| root.join(path)));
         let mut add = |folder: &Path, bundle: &Bundle| {
             for file in bundle.files().keys() {
                 if file.starts_with("packages/") {
