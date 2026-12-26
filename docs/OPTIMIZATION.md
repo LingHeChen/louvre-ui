@@ -31,6 +31,21 @@ louvre build examples/optimizer --optimize=speed --in-process sqlite --in-proces
 
 ### 一组实测结果
 
+#### v0.5.0 正式包实测
+
+在 Apple M4、macOS 27.0.1 上使用[正式版 Apple Silicon CLI](https://github.com/LingHeChen/louvre-ui/releases/download/v0.5.0/louvre-ui-0.5.0-macos-arm64.tar.gz)，按默认的 `auto` 模式打包。Hello 应用为 4.66 MiB，票据核对应用为 6.34 MiB。体积统计本地签名后 `.app` 中常规文件的总字节数，1 MiB 为 1,048,576 B。
+
+预热后取 9 次中位数。新建项目原子替换入口文件至输出 `Reloaded` 日志为 20.52 ms。修改票据核对项目的 `src/report.luau` 后重新打包为 86.04 ms，包含进程启动和计时工具开销。结果会随机器和系统负载变化。[下载每次采样值及压缩包摘要](https://linghechen.github.io/louvre-ui/assets/benchmarks/v0.5.0.json)。
+
+以下测试使用解压目录自带的脚本，需要 Python 3。输出目录 `bench` 应为新目录。热更新测试会打开本机窗口。
+
+```sh
+python3 -B scripts/bench_optimize.py ./louvre --rounds 9 --output bench
+python3 -B scripts/bench_reload.py ./louvre --rounds 9
+```
+
+#### 发布前的开发版对比
+
 2026 年 12 月在 Apple M4、macOS 27.0.1、Rust 1.97.0 上对比两份本地开发版。基线取自已支持按需打包的 P0–P5 本地构建。包体按本地签名后 `.app` 内所有常规文件的字节数相加。1 MiB 为 1,048,576 B。计时含进程启动和 `/usr/bin/time -l` 包装开销。下表采用首轮之后 9 次独立进程的中位数。
 
 **日常开发建议先用 `auto`。** 在相同的票据核对项目中，默认应用从 13.52 MiB 降到 6.31 MiB，减少 53.3%。单文件 Hello 从 11.14 MiB 降到 4.65 MiB。增加预编译模板会占用开发机空间，本次主 CLI 从 36.08 MiB 变为 39.18 MiB，成品只携带选中的一个运行时。

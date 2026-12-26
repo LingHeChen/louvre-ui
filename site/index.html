@@ -160,16 +160,16 @@
     <section class="measurements" aria-labelledby="data-title">
       <div class="wrap">
         <div class="measure-head">
-          <h2 id="data-title" data-en="Development build benchmarks">开发版实测</h2>
+          <h2 id="data-title" data-en="v0.5.0 benchmarks">v0.5.0 实测</h2>
           <a class="text-link" href="docs/reference/optimization/"><span data-en="Benchmark details">查看测试方法</span><svg class="icon out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
         </div>
         <dl class="numbers">
-          <div><dt data-en="Hello app size">Hello 应用体积</dt><dd>4.65 <span>MiB</span></dd></div>
-          <div><dt data-en="Receipts app size">票据核对应用体积</dt><dd>6.31 <span>MiB</span></dd></div>
-          <div><dt data-en="Hot reload">项目热更新</dt><dd>16.61 <span>ms</span></dd></div>
-          <div><dt data-en="Rebuild after editing">修改模块后打包</dt><dd>88.89 <span>ms</span></dd></div>
+          <div><dt data-en="Hello app size">Hello 应用体积</dt><dd>4.66 <span>MiB</span></dd></div>
+          <div><dt data-en="Receipts app size">票据核对应用体积</dt><dd>6.34 <span>MiB</span></dd></div>
+          <div><dt data-en="Hot reload">项目热更新</dt><dd>20.52 <span>ms</span></dd></div>
+          <div><dt data-en="Rebuild after editing">修改模块后打包</dt><dd>86.04 <span>ms</span></dd></div>
         </dl>
-        <p data-en="Apple M4 · macOS · default build. Timings are medians of nine warm runs on the receipts example. Reload ends at the Reloaded log. Measured before the v0.5.0 release.">Apple M4 · macOS · 默认构建。耗时取票据核对示例预热后 9 次的中位数，热更新计至 Reloaded 日志。数据来自 v0.5.0 发布前的本地构建。</p>
+        <p><span data-en="Apple M4 · macOS · default build. Median of nine warm runs. Reload measures an atomic save in a starter project up to the Reloaded log. Rebuild measures an edited module in the receipts app.">Apple M4 · macOS · 默认构建。耗时取预热后 9 次的中位数。热更新从替换新项目入口文件计至出现 Reloaded 日志。重新打包前，修改票据核对示例的一个模块。</span> <a href="assets/benchmarks/v0.5.0.json" download data-en="Raw data (JSON)">原始数据（JSON）</a></p>
       </div>
     </section>
 

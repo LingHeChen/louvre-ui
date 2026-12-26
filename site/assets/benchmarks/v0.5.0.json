@@ -1,0 +1,49 @@
+{
+  "release": "v0.5.0",
+  "commit": "ae319edc0c38366fe953346ffb9c074d81a85ea4",
+  "archive": "https://github.com/LingHeChen/louvre-ui/releases/download/v0.5.0/louvre-ui-0.5.0-macos-arm64.tar.gz",
+  "archive_sha256": "f7f13b1282e63f77f19baf95e67f475477bc0f1fbd83048bba62ce0041a3ce1f",
+  "cli_sha256": "5db235acc9f0dac6cdb0ccc633415113d808907fc7a9cc689f9a15e08fc358aa",
+  "system": "macOS 27.0.1",
+  "cpu": "Apple M4",
+  "commands": [
+    "python3 -B scripts/bench_optimize.py ./louvre --rounds 9 --output bench",
+    "python3 -B scripts/bench_reload.py ./louvre --rounds 9"
+  ],
+  "mode": "auto",
+  "rounds": 9,
+  "regular_file_bytes": {
+    "hello.app": 4883854,
+    "票据核对.app": 6647703
+  },
+  "project_atomic_save_to_reloaded": {
+    "median_ms": 20.52,
+    "samples_ms": [
+      14.39,
+      21.51,
+      16.35,
+      18.87,
+      18.17,
+      20.52,
+      22.47,
+      21.86,
+      30.22
+    ]
+  },
+  "receipt_module_rebuild": {
+    "first_ms": 85.35,
+    "median_ms": 86.04,
+    "peak_rss_bytes_median": 28590080,
+    "warm_ms": [
+      89.46,
+      81.59,
+      87.63,
+      101.39,
+      82.34,
+      86.04,
+      96.89,
+      83.53,
+      84.84
+    ]
+  }
+}
