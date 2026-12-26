@@ -216,7 +216,7 @@ fn main() -> louvre_ui::Result<()> {
 只用核心包也可以运行[独立宿主示例](crates/core/examples/embedded.rs)。它通过 `Host::register` 暴露求和函数，向按钮发送事件，交给 Headless 和自定义文本渲染器处理，预期输出为 `42`。
 
 ```sh
-cargo run --locked -p louvre --example embedded
+cargo run --locked -p louvre-ui --example embedded
 ```
 
 ## 项目结构
@@ -233,6 +233,7 @@ cargo run --locked -p louvre --example embedded
 | [crates/plugins](crates/plugins) | `louvre-plugins` | 插件清单、宿主授权、扩展点、版本和依赖解析 |
 | [examples/workbench](examples/workbench) | 独立 Luau 应用 | 可独立运行的 Luau 写作台，包含统计和目标插件 |
 | [demos](demos) | `louvre-demos` | 应用脚本、数据、分析任务和验收用例，业务逻辑留在宿主 |
+| [site](site) | 静态网站 | [项目主页](https://linghechen.github.io/louvre-ui/)、中英文快速入门和可下载的 Luau 示例 |
 
 核心包不依赖 GPUI、示例或其他业务仓库。增加后端时实现 `Renderer::present(&Frame)`，将输入映射成 `Event`。组件显式声明 `key` 后可独立缓存，Rust 侧能直接复用未变子树。
 
@@ -254,6 +255,12 @@ cargo run --locked --release -p louvre-demos --bin benchmark -- 5
 - [P0–P2 验收记录](docs/VERIFICATION.md) 保留原先的控件、输入、布局和渲染基线。
 
 插件从本地目录安装，各贡献运行在独立的进程内 Luau VM，适合由宿主管理和审核的扩展。框架沿用了早期原型和轻办中的部分实现，构建与运行不依赖它们的仓库。上面的 P0–P5 验收记录沿用控件和插件开发阶段的编号，打包优化另见实测文档。
+
+## 维护项目主页
+
+在仓库根目录运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory site`，打开 [本地预览](http://127.0.0.1:8000/)。页面从 [site/examples](site/examples) 读取源码，浏览器用 JavaScript 演示交互。下载的脚本可直接用 Louvre UI 运行。
+
+提交前运行 `node --check site/site.js` 和 `python3 -B scripts/check_site.py`。[网站工作流](.github/workflows/pages.yml) 在 Chrome、Firefox 中检查页面，通过后部署到 GitHub Pages。[原生工作流](.github/workflows/cli.yml) 构建开发版 CLI 时也会执行这些 Luau 示例。更新下载版本时，同步核对 [下载链接和文件大小](site/index.html) 以及 [各平台命令](site/site.js)。
 
 ## 许可证
 
