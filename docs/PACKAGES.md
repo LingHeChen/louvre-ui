@@ -30,8 +30,8 @@ Louvre 包版本描述其 Luau 接口和发布内容。例如 `csv@1.0.0` 使用
 [Louvre Packages](https://github.com/LingHeChen/louvre-packages) 提供桌面组件、图标、共享状态、表单、数据表格、Excel 和文件工具等 16 个包。下例从同一提交安装两个纯 Luau 包，无需 Rust。在含 `louvre.toml` 的项目目录执行。
 
 ```sh
-louvre add github.com/LingHeChen/louvre-packages/packages/kit --source --rev 943a1ad6b5170bb540ee92b5d8e99e0ff48d4837
-louvre add github.com/LingHeChen/louvre-packages/packages/icons --source --rev 943a1ad6b5170bb540ee92b5d8e99e0ff48d4837
+louvre add github.com/LingHeChen/louvre-packages/packages/kit --source --rev 4cc837a5257cad17c3cfd3c53895798401415b6a
+louvre add github.com/LingHeChen/louvre-packages/packages/icons --source --rev 4cc837a5257cad17c3cfd3c53895798401415b6a
 louvre sync --locked --offline
 ```
 
@@ -39,13 +39,13 @@ louvre sync --locked --offline
 
 ### 跨页面共享状态
 
-要让列表、详情页和工具栏使用同一份业务数据，可单独安装纯 Luau 包 [statekit](https://github.com/LingHeChen/louvre-packages/tree/943a1ad6b5170bb540ee92b5d8e99e0ff48d4837/packages/statekit)。
+要让列表、详情页和工具栏使用同一份业务数据，可单独安装纯 Luau 包 [statekit](https://github.com/LingHeChen/louvre-packages/tree/4cc837a5257cad17c3cfd3c53895798401415b6a/packages/statekit)。
 
 ```sh
-louvre add github.com/LingHeChen/louvre-packages/packages/statekit --source --rev 943a1ad6b5170bb540ee92b5d8e99e0ff48d4837
+louvre add github.com/LingHeChen/louvre-packages/packages/statekit --source --rev 4cc837a5257cad17c3cfd3c53895798401415b6a
 ```
 
-在[业务模块](https://github.com/LingHeChen/louvre-packages/blob/943a1ad6b5170bb540ee92b5d8e99e0ff48d4837/examples/shared/src/samples.luau)中用 `statekit.define` 定义响应式字段、派生值和操作。[两个页面](https://github.com/LingHeChen/louvre-packages/blob/943a1ad6b5170bb540ee92b5d8e99e0ff48d4837/examples/shared/src/main.luau)在同一作用域读取同一个实例。需要隔离多个工作区时，为每个工作区创建一个 `statekit.scope()`。不同窗口的 Luau 运行时各自独立。
+在[业务模块](https://github.com/LingHeChen/louvre-packages/blob/4cc837a5257cad17c3cfd3c53895798401415b6a/examples/shared/src/samples.luau)中用 `statekit.define` 定义响应式字段、派生值和操作。[两个页面](https://github.com/LingHeChen/louvre-packages/blob/4cc837a5257cad17c3cfd3c53895798401415b6a/examples/shared/src/main.luau)在同一作用域读取同一个实例。需要隔离多个工作区时，为每个工作区创建一个 `statekit.scope()`。不同窗口的 Luau 运行时各自独立。
 
 ## 网络和托盘
 
