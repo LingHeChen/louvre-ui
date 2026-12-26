@@ -5,7 +5,7 @@ import json
 from html.parser import HTMLParser
 from pathlib import Path
 import re
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from xml.etree import ElementTree
 
 SITE = Path(__file__).resolve().parents[1] / "target" / "site"
@@ -45,6 +45,58 @@ class Page(HTMLParser):
             path = urlsplit(fields["content"]).path
             check(path.startswith("/louvre-ui/"), "Unexpected social preview URL")
             self.references.append(path[len("/louvre-ui/"):])
+
+
+def check_playground(browser, url, find, wait):
+    """Exercise the actual Luau worker, not just the server-rendered source pane."""
+    from selenium.webdriver.support.ui import Select
+
+    def state(expected="running"):
+        wait.until(lambda _: find(".sim").get_attribute("data-state") in (expected, "error"))
+        check(find(".sim").get_attribute("data-state") == expected,
+              f"Expected {expected}: {find('.sim-warning').get_property('textContent')}")
+
+    browser.get(url + "docs/playground/")
+    state()
+    menu = Select(find(".lab-select select"))
+    samples = {file.stem: file for file in (SITE / "docs/examples").glob("*.luau")}
+    check({item.get_attribute("value") for item in menu.options} == set(samples), "Playground is incomplete")
+    for key, sample in sorted(samples.items()):
+        menu.select_by_value(key)
+        state()
+        check(find(".code-input").get_property("value") == sample.read_text(encoding="utf-8").rstrip(),
+              "Playground differs from downloaded script: " + key)
+        check(find(".sim-body > [data-kind]").is_displayed(), "No actual frame in " + key)
+
+    menu.select_by_value("form")
+    state()
+    find('.sim-body [data-control="guest"]').send_keys("Lin")
+    submit = '.sim-body [data-control="confirm"]'
+    check(not find(submit).is_enabled(), "Missing consent should prevent submission")
+    find('.sim-body [data-control="consent"] input').click()
+    wait.until(lambda _: find(submit).is_enabled())
+    find(submit).click()
+    wait.until(lambda _: "Lin，已登记" in find(".sim-body").text)
+
+    # Shared code must be inert until the visitor explicitly runs it.
+    custom = 'local ui = require("ui")\nreturn ui.Text { "review first" }'
+    browser.get(url + "docs/playground/?example=button#code=" + quote(custom))
+    state("review")
+    check(find(".code-input").get_property("value") == custom, "Shared source was not preserved")
+    find('[data-action="run"]').click()
+    state()
+    check("review first" in find(".sim-body").text, "Failed to run shared code")
+    editor = find(".code-input")
+    editor.clear()
+    editor.send_keys("return )")
+    find('[data-action="run"]').click()
+    state("error")
+    check(find(".sim-warning").text.strip(), "Missing syntax error")
+    find('[data-action="reset"]').click()
+    state()
+    find(".sim-body button").click()
+    wait.until(lambda _: "已收藏 1" in find(".sim-body").text)
+    print(f"Playground: {len(samples)} scripts, form submission, link review, syntax error and reset passed.")
 
 
 def check_browser(name):
@@ -141,6 +193,12 @@ def check_browser(name):
                 find("#menu-panel .ai-link").click()
                 wait.until(lambda _: find("#picker").is_displayed())
                 check(fits(), "AI page overflow")
+                center(".recipes")
+                find('[data-recipe="form"]').click()
+                check("4 篇" in find("#selection").text and "字节" in find("#selection").text,
+                      "Form task is missing pages or context size")
+                check(find("#copy-task").is_displayed(), "No link to copy a task prompt")
+                find("#clear").click()
                 find(".picker-search input").send_keys("Button")
                 find('.options input[value="components/button"]').click()
                 check(find("#collect").is_enabled() and "1" in find("#selection").text,
@@ -166,10 +224,12 @@ def check_browser(name):
                 code = (SITE / "docs/examples/button.luau").read_text(encoding="utf-8").rstrip()
                 check(find(".language-luau").get_property("textContent") == code, "Changed component source")
                 find('[data-preview="web"]').click()
-                find(".mock button").click()
-                check("已收藏 1" in find(".mock output").text, "Component demo did not respond")
+                wait.until(lambda _: find(".sim-body button").is_displayed())
+                find(".sim-body button").click()
+                wait.until(lambda _: "已收藏 1" in find(".sim-body").text, "Component demo did not respond")
                 find('[data-preview="native"]').click()
                 check(find(".stage img").is_displayed(), "Native image did not return")
+                check_playground(browser, url, find, WebDriverWait(browser, 20, poll_frequency=0.08))
                 print(f"{name} {browser.capabilities['browserVersion']}: homepage and docs passed")
             finally:
                 server.shutdown()

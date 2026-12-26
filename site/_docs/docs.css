@@ -134,6 +134,8 @@ main.overview { padding-top:36px }
 .eyebrow { display:inline-flex; align-items:center; gap:10px; font-size:11.5px; color:var(--blue); font-weight:670; text-transform:uppercase; letter-spacing:.14em }
 .eyebrow:before { content:""; width:25px; height:1.5px; background:currentColor }
 .hero h1 { font:510 clamp(48px,5.45vw,84px)/1.1 var(--display); margin:21px 0 11px; letter-spacing:-.065em }
+.version-link { display:inline-block; font:550 12px/1.5 var(--mono); text-transform:none; letter-spacing:0; color:var(--blue); margin-left:9px }
+.version-link:hover,.agent-meta a:hover { text-decoration:underline; text-underline-offset:3px }
 .hero em { color:var(--blue); font-weight:475 }
 .hero h1 span { font:620 .63em/1 "DM Sans",system-ui,sans-serif; vertical-align:.07em; letter-spacing:-.04em }
 .hero p { font-size:clamp(16px,1.34vw,20px); line-height:1.67; color:var(--muted) }
@@ -154,7 +156,7 @@ main.overview { padding-top:36px }
 .ai-band>div>.icon { width:24px; height:24px; color:var(--blue) }
 .ai-band h2 { font-size:16px; font-weight:640 }
 .ai-band p { font-size:14px; margin-top:4px; color:var(--muted) }
-.ai-band a { color:var(--blue); font:540 13px var(--mono); text-decoration:underline; text-underline-offset:3px }
+.ai-band a { white-space:nowrap; color:var(--blue); font-weight:540; text-decoration:underline; text-underline-offset:3px }
 .ai-band button { flex:none }
 .featured,.popular { margin-top:52px }
 .featured h2,.popular h2 { display:flex; align-items:center; justify-content:space-between; font-size:23px; font-weight:630; margin-bottom:21px }
@@ -271,17 +273,6 @@ td code { overflow-wrap:anywhere }
 [data-theme=dark] .snippet :is(.nc,.na,.nb,.nf,.fm,.nn,.nx,.nt,.bp,.nv,.vc) { color:#a9cfff }
 [data-theme=dark] .snippet :is(.mi,.m,.mf,.mh,.kc,.mb,.se,.mo,.il) { color:#ffb599 }
 [data-theme=dark] .snippet :is(.c,.c1,.cm,.cp,.ch,.cs) { color:#adb9d1 }
-.web-demo { width:min(100%,380px); text-align:center; color:var(--muted) }
-.web-demo small { font-size:12px; display:block; margin:13px 0 -8px }
-.mock,.mock form { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; width:100% }
-.mock { border:1px solid var(--line); color:var(--ink); background:var(--base); padding:25px; border-radius:12px; font-size:14px; min-height:155px; box-shadow:var(--shadow) }
-.mock label { display:flex; align-items:center; gap:8px }
-.mock label:has(textarea),.mock label:has(input:not([type])) { width:100%; align-items:stretch; flex-direction:column; text-align:left }
-.mock input:not([type]),.mock textarea,#clipboard textarea { background:var(--paper); border:1px solid var(--rule); border-radius:7px; padding:8px 10px; width:100%; resize:vertical }
-.mock input[type=checkbox] { width:18px; height:18px; margin:0; cursor:pointer }
-.mock input[type=range],.mock progress { width:88%; cursor:pointer }
-.mock progress { cursor:auto }
-.tab-row { display:flex; gap:5px }
 
 /* Search, clipboard fallback and local context builder */
 dialog { border:1px solid var(--rule); border-radius:16px; color:var(--ink); background:var(--base); padding:0; box-shadow:0 24px 90px #02081c38 }
@@ -304,12 +295,30 @@ dialog:not(#menu-panel) { width:min(610px,calc(100vw - 32px)); margin-top:min(12
 #toast:empty { display:none }
 #clipboard { padding:18px }
 .fallback { justify-content:space-between; margin-bottom:14px }
-#clipboard textarea { font:13px/1.55 var(--mono) }
+#clipboard textarea { width:100%; min-height:40vh; margin-top:16px; border:1px solid var(--line); border-radius:6px; padding:10px; color:var(--ink); background:var(--paper); font:13px/1.55 var(--mono) }
+.first-demo + .doors { margin-top:38px }
+.agent-meta { display:flex; gap:6px 14px; flex-wrap:wrap; align-items:center; font:13px/1.5 var(--mono); margin-top:12px; color:var(--muted) }
+.agent-meta a { color:var(--blue) }
+.agent-meta .md-link { margin-left:auto; font-family:inherit }
+.recipes,.picked { display:flex; flex-wrap:wrap; gap:7px; align-items:center }
+.recipes { margin-bottom:15px }
+.recipes button,.picked button { font-size:13px; font-weight:530; line-height:1.5; padding:6px 11px; border-radius:7px; color:var(--ink); background:var(--base); border:1px solid var(--rule) }
+.recipes button:hover,.recipes button[aria-pressed=true],.picked button:hover { color:var(--blue); border-color:var(--blue) }
+.recipes button[aria-pressed=true] { background:var(--button); color:white }
+.picked { margin-top:12px }
+.picked button { font:500 12px/1.5 "DM Sans",system-ui,sans-serif; background:var(--wash); color:var(--blue); padding:4px 8px; border-color:transparent }
+#picker .task-example { display:flex; justify-content:space-between; flex-wrap:wrap; align-items:center; gap:4px 18px; color:var(--ink); margin-top:-3px; font-size:13.5px; line-height:1.65 }
+#copy-task { display:inline-flex; align-items:center; gap:5px; color:var(--blue); font-weight:550; font-size:13px }
+#copy-task .icon { width:14px; height:14px }
+#copy-task:hover { text-decoration:underline; text-underline-offset:3px }
+#picker { scroll-margin-top:90px }
+#share-docs { padding-inline:10px }
+#share-docs .icon { width:16px; height:16px }
 #picker { padding:22px; margin-bottom:42px; background:var(--tint); border-color:var(--dot) }
 #picker h2 { margin:0 0 6px; font-size:18px; display:flex; align-items:center; gap:8px }
 #picker h2 .icon { color:var(--blue) }
 #picker p { color:var(--muted); font-size:14px }
-.picker-search { display:flex; font-size:14px; width:100%; margin-bottom:12px }
+.picker-search { display:flex; font-size:14px; width:100%; margin:18px 0 12px }
 .options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; max-height:243px; overflow:auto; padding:2px; scrollbar-width:thin; scrollbar-color:var(--rule) transparent }
 .options label { display:flex; align-items:center; gap:8px; background:var(--base); font-size:13.5px; border-radius:6px; border:1px solid var(--line); line-height:1.5; padding:9px 11px; cursor:pointer; min-height:42px }
 .options label:has(:checked) { border-color:var(--blue); color:var(--blue) }
@@ -338,6 +347,7 @@ dialog:not(#menu-panel) { width:min(610px,calc(100vw - 32px)); margin-top:min(12
   .hero h1 { font-size:5.7vw }
 }
 @media(max-width:1110px) {
+  .top-play { display:none }
   .shell.article-layout { grid-template-columns:var(--rail) minmax(0,1fr) }
   .toc { display:none }
   .mini-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
@@ -361,7 +371,7 @@ dialog:not(#menu-panel) { width:min(610px,calc(100vw - 32px)); margin-top:min(12
   main.overview { max-width:815px }
   .top-links { gap:12px }
   #open-search { max-width:260px; flex:1; min-width:100px }
-  .top-gallery { display:none }
+  .top-gallery,.top-play { display:none }
   #menu-panel { height:100dvh; max-height:none; margin:0; width:min(316px,88vw); border-radius:0; border:none }
   #menu-panel .left { position:static; height:100%; max-height:none; padding:15px 20px 26px; gap:14px; border:none }
   .mobile-head { display:flex; align-items:center; justify-content:space-between }
@@ -434,15 +444,20 @@ dialog:not(#menu-panel) { width:min(610px,calc(100vw - 32px)); margin-top:min(12
   .stage { min-height:0; padding:22px }
   .preview-tools { padding:8px 11px }
   .switcher button { padding:5px 8px; font-size:12px }
-  .mock { padding:18px }
   .stage>img { border-radius:9px }
   .code-tools { min-height:40px; padding:9px 14px }
   .options { grid-template-columns:1fr }
   #picker { padding:16px }
   #selection { flex-basis:100% }
+  .agent-meta { font-size:12px; column-gap:10px }
+  .agent-meta .md-link { margin-left:0 }
+  .recipes { gap:6px }
+  .recipes button { padding:6px 9px }
+  .pick-controls { gap:6px }
+  .pick-controls button { font-size:12px; padding-inline:8px }
   .search-footer { display:none }
   dialog:not(#menu-panel) { margin-top:7dvh; max-height:86dvh }
-  .picker-search input,.filters input,.mock textarea,.mock input { font-size:16px }
+  .picker-search input,.filters input { font-size:16px }
   footer>div { gap:12px }
 }
 @media(max-width:540px) {

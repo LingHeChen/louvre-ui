@@ -8,9 +8,11 @@ import tempfile
 import zipfile
 
 from catalog import HERE, ROOT, BASE, DOCS, CONTROLS, LIBRARIES, REPO, download, screenshot
+from agent import START, SKILL, TRIALS, TRIAL_FILES, RECIPES, task_url, write_assistant_files
 from indexes import make_pages, collection, llms
 from render import render_page
 from release import DOWNLOAD, RELEASE, VERSION
+from lab_build import generate as build_lab, cache_imports
 
 SITE = HERE.parent
 OUT = ROOT / "target" / "site"
@@ -56,8 +58,11 @@ def manifest(pages, entries):
         "schema": 1,
         "version": VERSION, "release": RELEASE, "checksums": DOWNLOAD + "/SHA256SUMS",
         "name": "Louvre UI", "language": "zh-CN", "site": DOCS, "repository": REPO,
+        "quickstart": START, "skill": SKILL, "trials": TRIALS,
         "llms": BASE + "llms.txt", "full_text": BASE + "llms-full.txt",
         "component_text": BASE + "llms-components.txt",
+        "tasks": [{"key": key, "title": title, "task": task, "context": task_url(key), "pages": paths}
+                  for key, title, task, paths in RECIPES],
         "pages": entries,
         "components": [{
             "name": c.name, "label": c.label, "section": c.section, "description": c.summary,
@@ -87,6 +92,7 @@ def build(stage):
     for name in ("docs.css", "docs.js", "symbols.svg"):
         shutil.copyfile(HERE / name, docs / name)
     examples(docs)
+    build_lab(docs / "lab")
     write(stage / "llms.txt", llms(pages))
     write(stage / "llms-components.txt", collection(pages, "components"))
     write(stage / "llms-full.txt", collection(pages))
@@ -94,7 +100,11 @@ def build(stage):
     digest = hashlib.sha256()
     for file in (stage / "llms-full.txt", docs / "docs.css", docs / "docs.js", docs / "symbols.svg"):
         digest.update(file.read_bytes())
+    for file in sorted((docs / "lab").rglob("*")):
+        if file.is_file():
+            digest.update(file.read_bytes())
     cache = digest.hexdigest()[:12]
+    cache_imports(docs / "lab", cache)
     entries, search = [], []
     for p in pages.values():
         body = p.export(pages)
@@ -105,12 +115,16 @@ def build(stage):
                       summary=p.summary, headings=headings, url=p.url, markdown=p.markdown)
         if p.mode:
             record.update(mode=p.mode, download=download(p.slug, p.mode), screenshot=screenshot(p.slug))
+        record["bytes"] = len((body.rstrip() + "\n").encode("utf-8"))
         entries.append(record)
         # Keep the fast local search independent from the much larger machine-readable manifest.
         tokens = re.findall(r"[A-Za-z_][\w.-]{1,50}", p.body, re.ASCII)
         terms = " ".join(dict.fromkeys(t.lower().strip(".") for t in tokens if not t.startswith("https")))
         search.append(dict(path=p.path, title=p.full_title, summary=p.summary, section=p.section,
-                           keywords=p.keywords, headings=headings, terms=terms))
+                           keywords=p.keywords, headings=headings, terms=terms, bytes=record["bytes"]))
+    write_assistant_files(stage, pages)
+    sources = {"trials/" + name: HERE / "trials" / name for name in TRIAL_FILES}
+    bundle({**sources, "trials/LICENSE": ROOT / "LICENSE"}, docs / "ai/first-drafts.zip")
     json_file(docs / "manifest.json", manifest(pages, entries))
     json_file(docs / "search.json", search)
     urls = [BASE] + [page.url for page in pages.values()]

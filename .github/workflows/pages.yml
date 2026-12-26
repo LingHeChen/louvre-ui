@@ -7,6 +7,8 @@ on:
       - 'site/**'
       - 'docs/*.md'
       - 'crates/cli/sdk/**'
+      - 'crates/core/luau/**'
+      - 'crates/core/src/vm.rs'
       - 'extensions/**/*.luau'
       - 'packages/**/*.luau'
       - 'LICENSE'
@@ -34,6 +36,7 @@ jobs:
         run: |
           node --check site/site.js
           node --check site/_docs/docs.js
+          for file in site/_docs/lab/*.js; do node --input-type=module --check < "$file"; done
           python3 -m venv "$RUNNER_TEMP/site-test"
           "$RUNNER_TEMP/site-test/bin/pip" install --disable-pip-version-check --only-binary=:all: -r site/_docs/requirements.txt selenium==4.38.0
           "$RUNNER_TEMP/site-test/bin/python" -B site/_docs/build.py
@@ -47,7 +50,7 @@ jobs:
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           cargo build --locked -p louvre-cli --bin louvre --no-default-features
-          python3 -B site/_docs/check.py --cli target/debug/louvre
+          python3 -B site/_docs/check.py --cli target/debug/louvre --replay
           cargo test --locked --no-default-features --manifest-path site/_docs/host/Cargo.toml
       - name: Exercise downloads, examples and navigation in Chrome and Firefox
         env:

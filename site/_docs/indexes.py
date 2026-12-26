@@ -5,6 +5,7 @@ from catalog import (BASE, DOCS, REPO, STABLE, GROUPS, KIND, Page, ref, listing,
                      code, component, CONTROLS, library, LIBRARIES, reference, REFERENCES)
 from guides import GUIDES
 from release import RELEASE, VERSION
+from agent import START, SKILL, TRIALS, RECIPES, prompt, task_url
 
 RULES = f"""{STABLE} 支持 GitHub 直装、`sync`、`analyze` 和 `--optimize`。使用预编译包和默认模式打包无需 Rust。编译原生扩展源码或定制运行时需要 Rust。
 
@@ -12,12 +13,10 @@ RULES = f"""{STABLE} 支持 GitHub 直装、`sync`、`analyze` 和 `--optimize`�
 - 单文件入口从 `local ui = require("ui")` 开始，返回控件、组件或 `ui.app`。相对导入、自定义脚本、外部资源或需要权限的依赖请使用 `louvre.toml` 项目。
 - 使用 `ui.state` 保存可写状态。需要自动更新的属性直接传状态或 `ui.binding`。`render` 和绑定函数必须只读。保留 `ui.component {{ key, render }}` 返回的对象以便复用。
 - `async` 和 `await` 是全局函数。写 `async(function() ... end)`，其他模块用 `require`。项目依赖要先安装，权限按需声明。
-- 已注册的 Rust 行源提供 `Table` 与 `VirtualList` 的 `source`。示例的 `Slot` 内容由宿主挂载。不能把 Luau 数组当作行源。`Image` 示例包含声明过的 SVG 资源。
+- `Table` 与 `VirtualList` 示例用 Rust 行源。示例的 `Slot` 内容由宿主挂载。不能把 Luau 数组当作行源。`Image` 示例包含声明过的 SVG 资源。
 - 先阅读具体组件的属性表和示例，再写代码。请给出文件名、依赖、权限，以及 `louvre check`、`run`、`dev` 和 `build` 的适用命令。不要声称已执行没有实际运行的检查。"""
 
-PROMPT = f"""请用 Louvre UI 和 Luau 实现下面的桌面应用。先读取 {BASE}llms.txt ，再按需读取相关组件、教程和模块的 .md 原文。
-请以 Louvre UI {VERSION} 为默认版本，使用 louvre 命令。涉及 Rust 源码编译或 Rust 宿主时先说明。优先给出可运行的最小示例，列明文件路径、依赖与所需权限，最后给出校验、运行和打包命令。
-我的需求是"""
+PROMPT = prompt()
 
 
 def grouped(pages):
@@ -34,15 +33,25 @@ def index_body(entries):
     return result
 
 
+def task_links():
+    return " · ".join(f"[{name}]({task_url(key)})" for key, name, _, _ in RECIPES)
+
+
 def ai_text():
     return f"""## 选择读取方式
 
 | 内容 | 适用场景 |
 | --- | --- |
+| [快速上手 · llms-quickstart.txt]({START}) | 一份可运行的表单、状态与事件约定、CLI 和按需查询入口。 |
+| [下载 Louvre UI Skill]({SKILL}) | 解压后将 louvre-ui 文件夹导入支持 Agent Skills 的助手，按需要读取本地参考资料。 |
 | [llms.txt]({BASE}llms.txt) | 文档目录。先读取它，再按链接获取需要的 Markdown。 |
 | [llms-components.txt]({BASE}llms-components.txt) | 24 个组件的代码、属性、事件和运行条件。 |
 | [llms-full.txt]({BASE}llms-full.txt) | 全站正文和示例。适合离线检索或长上下文。 |
 | [manifest.json]({DOCS}manifest.json) | 结构化页面、属性、模块声明、代码和资源地址。 |
+
+也可直接读取一项任务所需的资料，每个链接均为独立的纯文本文件。
+
+{task_links()}
 
 每页均可直接访问 Markdown。把网页地址结尾的 `/` 替换为 `.md`，例如 {ref("Button 按钮", "components/button")}。首页是 {ref("index.md", "")}。这些地址无需登录或运行 JavaScript。不会联网的助手可以直接接收复制的 Markdown 或上传的文本文件。
 
@@ -53,6 +62,17 @@ def ai_text():
 ## 生成代码前先确认
 
 {RULES}
+
+## 两次 AI 试用
+
+同一位编程助手在离线环境中依次完成了两个任务，未读取框架仓库。两份初稿均在 macOS 上通过了 v0.4.0 的 `check`、`inspect` 和 `build`。随后在开发环境中回放了交互。每次发布文档时，工作流还会运行[无窗口回归测试]({REPO}/blob/main/site/_docs/host/tests/ai_trials.rs)。
+
+| 任务 | 查阅的资料 | 回放结果 |
+| --- | --- | --- |
+| 票价计算器 | 当时的上手文档，3,728 字节 | 12 步通过。加减票数、勾选导览，检查总价和按钮状态。 |
+| 自动翻页阅读器 | 接着使用本地 Skill，按需查阅 8 篇参考 | 13 步通过。翻页、暂停、卸载与重开，检查页码及按钮状态。 |
+
+[下载两份初稿和复查步骤]({TRIALS})。这是两次具体试用，不能据此推断其他任务的成功率。在线文档会随版本更新。
 
 ## 示例任务
 
@@ -73,9 +93,13 @@ def make_pages():
              "先确认模块能否直接导入。可选包须在项目中安装，宿主授权以实际配置为准。\n\n" + index_body(libs),
              keywords="packages 扩展 函数 权限 模块 标准库 sdk"),
         Page("reference", "参考手册", "从仓库同步的完整技术文档，包含 CLI、运行时、包管理和 Rust 集成。", listing(refs)),
-        Page("ai", "给 AI 的文档", "复制所需的文档，或让编程助手直接读取 Markdown、纯文本和 JSON。", ai_text(),
-             keywords="大模型 AI LLM llms.txt Markdown JSON 编程助手 agent 智能体 上下文 索引"),
+        Page("ai", "给 AI 的文档", "把提示词发给能联网的助手，在末尾写下需求。离线时可直接粘贴上手文档，或导入 Skill。", ai_text(),
+             keywords="大模型 AI LLM llms.txt llms-quickstart Skill Markdown JSON 编程助手 agent 智能体 上下文 索引"),
     ]
+    pages.append(Page("playground", "在线试写", "直接编辑和运行 Luau，体验状态、控件、路由和异步任务。",
+        f"在[在线试写]({DOCS}playground/)选择下方示例。网页使用 WebAssembly 运行 Luau 并通过 DOM 显示界面。实际布局和平台能力请用桌面 CLI 验证。\n\n"
+        + listing([p for p in GUIDES + controls if p.mode == "script"]),
+        keywords="playground 在线运行 试用 编辑器 预览 体验 代码 执行 演示 示例"))
     home = Page("", "Louvre UI 文档", "用 Luau 编写桌面界面，由 Rust 和 GPUI 渲染。", f"""## 开始使用
 
 [下载 {VERSION} 桌面 CLI]({RELEASE})，使用 `louvre` 运行、热更新和打包 Luau 示例，无需安装 Rust。请先阅读{ref("第一个窗口", "guides/first-window")}。
@@ -103,13 +127,18 @@ def make_pages():
 def llms(pages):
     text = f"""# Louvre UI
 
-> 用 Luau 编写桌面应用，Rust 宿主使用 GPUI 渲染。按任务选择下方的 Markdown 链接。所有示例均带文件名，完整示例附原生截图与下载地址。模块页是调用片段和接口声明。
+> 使用 Luau、Rust 和 GPUI 构建桌面应用。写第一个程序请先读[最小上手文档]({START})。需要特定控件或模块时再读取下方 Markdown。可[下载离线 Skill]({SKILL})。
 
 {RULES}
+
+## 按任务阅读
+
+{task_links()}
 
 ## 入口
 
 - {ref("首页", "")}
+- {ref("在线试写", "playground")}
 - {ref("给 AI 的使用说明", "ai")}
 - [全部组件原文]({BASE}llms-components.txt)
 - [完整站点原文]({BASE}llms-full.txt)

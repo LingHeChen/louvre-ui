@@ -11,6 +11,7 @@ from pygments.util import ClassNotFound
 
 from catalog import BASE, DOCS, STABLE
 from indexes import PROMPT
+from studio import playground
 from widgets import (header, sidebar, overlays, page_title, footer, toc, more, copy_button,
                      home, category, picker, preview, icon)
 
@@ -89,6 +90,8 @@ def render_page(p, pages, cache):
     content = ""
     if not p.path:
         content = home(pages)
+    elif p.path == "playground":
+        content = playground(pages)
     elif p.path in ("guides", "components", "modules", "reference"):
         content = page_title(p, pages) + category(p, pages)
     else:
@@ -118,6 +121,10 @@ def render_page(p, pages, cache):
   <link rel="alternate" type="text/markdown" href="{root}{p.path or 'index'}.md" title="Markdown">
   <link rel="alternate" type="application/json" href="{root}manifest.json" title="API 与示例">
   <link rel="alternate" type="text/plain" href="{root}../llms.txt" title="Louvre UI for LLMs">
+  <link rel="alternate" type="text/plain" href="{root}../llms-quickstart.txt" title="Louvre UI AI quickstart">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:site_name" content="Louvre UI">
   <meta property="og:title" content="{title}">
   <meta property="og:description" content="{esc(p.summary)}">
   <meta property="og:image" content="{BASE}assets/preview.png">
@@ -125,6 +132,7 @@ def render_page(p, pages, cache):
   <meta property="og:type" content="article">
   <link rel="icon" href="{root}../assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="{root}docs.css?v={cache}">
+  <link rel="stylesheet" href="{root}lab/play.css?v={cache}">
   <script>try{{document.documentElement.dataset.theme=localStorage.getItem('louvre-theme')==='dark'?'dark':'light'}}catch{{}}</script>
   <script defer src="{root}docs.js?v={cache}"></script>
 </head>

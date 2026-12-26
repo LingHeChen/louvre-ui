@@ -220,6 +220,7 @@ h1 em { font-weight: 458; color: var(--blue); letter-spacing: -.043em; }
 .chapter-head > p, .welcome > p:not(.eyebrow) { font-size: 16px; max-width: 25em; color: var(--muted); line-height: 1.8; text-wrap: pretty; }
 .text-link { display: inline-flex; font-size: 15px; font-weight: 560; gap: 6px; white-space: nowrap; }
 .text-link .icon { stroke-width: 2; }
+.chapter-head > p .text-link { margin: 6px 18px 0 0; color: var(--blue); }
 
 /* Two views of a downloadable single-file example */
 .studio { border-radius: 16px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); background: var(--base); }

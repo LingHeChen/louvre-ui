@@ -5,6 +5,7 @@ import struct
 from catalog import HERE, BASE, DOCS, GROUPS, KIND, download, screenshot
 from release import REPO, RELEASE, VERSION
 from indexes import grouped
+from agent import START, SKILL, RECIPES, first_read
 
 ICONS = {"guides": "book", "components": "components", "modules": "box", "reference": "file", "ai": "spark"}
 SITE_ICONS = {"arrow", "out", "download", "github", "close", "copy", "check", "sun", "moon", "restart", "code"}
@@ -30,39 +31,20 @@ def shot(page, small=False):
     return f'<img src="{screenshot(page.slug)}" width="{w // 2}" height="{h // 2}" {extra}>'
 
 
-# Small web equivalents of the example behaviors. The default view is always the native screenshot.
-DEMOS = {
-    "button": '<output>已收藏 0 件作品</output><button class="primary" type="button">收藏作品</button>',
-    "first-window": '<output>已参观 0 个展厅</output><button class="primary" type="button">参观下一间</button>',
-    "state": '<output>1 张票 · € 12</output><button class="primary" type="button">加一张</button>',
-    "input": '<form><label>姓名<input placeholder="输入姓名后按回车" autocomplete="off" maxlength="100"></label><output>等待提交</output></form>',
-    "text-area": '<label>笔记<textarea rows="3" maxlength="1000">光从玻璃落下。</textarea></label><output>7 个码点</output>',
-    "slider": '<output>音量 65%</output><input aria-label="音量" type="range" min="0" max="100" value="65">',
-    "checkbox": '<label><input type="checkbox">语音导览</label><output>总计 € 12</output>',
-    "toggle": '<label><input type="checkbox" role="switch" checked>接收提醒</label><output>已开启</output>',
-    "progress": '<progress aria-label="阅读进度" value="2" max="5"></progress><button class="primary" type="button">下一章</button>',
-    "tab": '<div class="tab-row"><button type="button" aria-pressed="true">作品</button><button type="button" aria-pressed="false">作者</button></div><output>戴珍珠耳环的少女</output>',
-    "form": '<form><input aria-label="姓名" placeholder="请输入姓名" maxlength="100"><label><input type="checkbox">我已阅读参观须知</label><button class="primary" type="submit" disabled>预约</button><output>请先填写姓名，并勾选须知</output></form>',
-    "async": '<output>等待操作</output><button class="primary" type="button">加载展讯</button>',
-    "routes": '<output>请选择下一站</output><button class="primary" type="button">前往 7 号展厅</button>',
-}
-
-
 def preview(p):
-    key = p.slug
+    from studio import simulator
     switcher = '<span>macOS 原生截图</span>'
     demo = ""
-    if key in DEMOS:
+    if p.mode == "script":
         switcher = """<div class="switcher">
           <button type="button" data-preview="native" aria-pressed="true" disabled>原生截图</button>
-          <button type="button" data-preview="web" aria-pressed="false" hidden>交互演示</button>
+          <button type="button" data-preview="web" aria-pressed="false" hidden>运行示例</button>
         </div>"""
-        demo = f"""<div class="web-demo" data-demo="{key}" hidden>
-          <div class="mock">{DEMOS[key]}</div>
-          <small>网页模拟交互 · 实际渲染请运行 Luau 示例</small></div>"""
+        demo = f"""<div class="web-demo" hidden>{simulator()}
+          <small>Luau 实时运行 · 网页绘制，实际效果请在桌面验证</small></div>"""
     return f"""<div class="preview">
       <div class="preview-tools">{switcher}
-        <a class="quiet" href="{screenshot(key)}">{icon("expand")}查看原图</a></div>
+        <a class="quiet" href="{screenshot(p.slug)}">{icon("expand")}查看原图</a></div>
       <div class="stage dots">{shot(p)}{demo}</div>
     </div>"""
 
@@ -73,6 +55,7 @@ def sidebar(page, pages):
         return f'<a href="{p.url}" class="{cls}"{current}>{label}{extra}</a>'
 
     items = link(pages[""], icon("home") + "文档首页", "nav-root")
+    items += link(pages["playground"], icon("play") + "在线试写", "nav-root lab-link")
     items += link(pages["ai"], icon("spark") + "给 AI 的文档", "nav-root ai-link")
     for group in ("guides", "components", "modules", "reference"):
         members = [p for p in pages.values() if p.path.startswith(group + "/")]
@@ -98,13 +81,23 @@ def sidebar(page, pages):
 
 def toolbar(p):
     if p.path == "ai":
-        primary = f'<a href="{BASE}llms.txt" class="download">{icon("file")}llms.txt</a>'
+        size = len(first_read().encode("utf-8"))
+        return f"""<div class="toolbar agent-tools">
+          {copy_button("prompt", "复制提示词", "download")}
+          {copy_button("start", "复制上手文档")}
+          <a href="{SKILL}" download>{icon("download")}下载 Skill</a>
+        </div>
+        <div class="agent-meta"><a href="{START}">llms-quickstart.txt</a>
+          <span>{size:,} 字节</span><a href="{p.markdown}" class="md-link">本页 Markdown</a></div>"""
     elif p.mode:
         filename = "下载脚本" if p.mode == "script" else "下载工程"
         primary = f'<a href="{download(p.slug, p.mode)}" class="download" download>{icon("download")}{filename}</a>'
     else:
         primary = ""
-    action = copy_button("prompt", "复制提示词") if p.path == "ai" else copy_button("page", "复制给 AI")
+    if p.mode == "script":
+        primary = (f'<a class="download" href="{DOCS}playground/?example={p.slug}">{icon("play")}在线试写</a>'
+                   + primary.replace('class="download"', 'class="script-download"'))
+    action = copy_button("page", "复制给 AI")
     return f"""<div class="toolbar">{primary}
         {action}
         <a href="{p.markdown}" class="md-link">{icon("file")}Markdown</a>
@@ -126,6 +119,7 @@ def header(pages):
       <span>/</span><a href="{DOCS}" class="docs-home">文档</a></div>
     <button type="button" id="open-search" aria-label="搜索文档" aria-keyshortcuts="Control+K Meta+K" hidden>{icon("search")}<span>搜索文档、组件或 API</span><kbd>⌘ K</kbd></button>
     <nav class="top-links" aria-label="站点导航">
+      {a(pages["playground"], "在线试写", "top-play")}
       {a(pages["components"], "组件", "top-gallery")}
       {a(pages["ai"], icon('spark') + "AI 入口", "ai")}
       <a href="{REPO}" aria-label="GitHub 仓库" class="icon-btn">{icon('github')}</a>
@@ -185,6 +179,7 @@ def component_card(p):
 
 
 def home(pages):
+    from studio import editor
     cards = ""
     for key, title, desc in (
         ("guides", "使用指南", "通过 8 个可运行的例子学习框架。"),
@@ -197,18 +192,19 @@ def home(pages):
     links = "".join(a(pages[path], esc(pages[path].full_title) + icon("arrow"))
                     for path in ("guides/project", "guides/form", "guides/async", "reference/cli", "reference/packages", "reference/api"))
     return f"""<section class="hero">
-        <div class="eyebrow">Documentation</div>
+        <div class="eyebrow">Documentation <a class="version-link" href="{RELEASE}">{VERSION}</a></div>
         <h1 lang="en">Louvre <em>UI</em> <span lang="zh-CN">文档</span></h1>
         <p>用 Luau 编写桌面界面，<br>由 Rust 和 GPUI 渲染。</p>
         <div class="hero-actions">
-          {a(pages["guides/first-window"], "快速开始" + icon("arrow"), "primary")}
-          {a(pages["ai"], icon("spark") + "给 AI 的文档", "secondary")}</div>
+          {a(pages["playground"], icon("play") + "在线试写", "primary")}
+          {a(pages["guides/first-window"], "快速开始" + icon("arrow"), "secondary")}</div>
         <img width="870" height="580" class="museum" src="{BASE}assets/cour-napoleon-870.webp" alt="" fetchpriority="high">
     </section>
-    <div class="doors">{cards}</div>
-    <section class="ai-band"><div>{icon("spark")}<div><h2>让 AI 读懂 Louvre UI</h2>
-      <p>把 <a href="{BASE}llms.txt">llms.txt</a> 发给编程助手，或按需组合几篇文档。</p></div></div>
+    <section class="ai-band"><div>{icon("spark")}<div><h2>用 AI 写第一个应用</h2>
+      <p>复制提示词，再补充你的需求。也可以{a(pages["ai"], "选择文档")}或<a href="{SKILL}" download>下载 Skill</a>。</p></div></div>
       {copy_button("prompt", "复制提示词", "secondary")}</section>
+    <section class="featured first-demo"><h2>从一扇窗口开始 {a(pages["playground"], "全部示例" + icon("arrow"))}</h2>{editor(pages, True)}</section>
+    <div class="doors">{cards}</div>
     <section class="featured">
       <h2>组件示例 {a(pages["components"], "全部组件" + icon("arrow"))}</h2>
       <div class="mini-grid">{features}</div>
@@ -251,12 +247,22 @@ def category(p, pages):
 
 
 def picker():
+    recipes = "".join(f'<button type="button" data-recipe="{key}" data-docs="{",".join(paths)}" '
+                      f'title="{esc(task)}" aria-pressed="false">{esc(name)}</button>'
+                      for key, name, task, paths in RECIPES)
     return f"""<section id="picker" hidden>
       <h2>{icon('spark')}按需组合文档</h2>
-      <p>选择相关页面，生成一份可以直接提交给助手的 Markdown。内容仅在本机组合。</p>
-      <label class="picker-search">{icon('search')}<input type="search" placeholder="筛选页面，例如 Input、表单、http" aria-label="筛选文档"></label>
-      <div class="options"></div>
+      <p>选择常见任务，或搜索并勾选需要的页面。内容只在浏览器中组合。</p>
+      <div class="recipes" role="group" aria-label="按任务选择文档">{recipes}</div>
+      <div class="task-example" hidden><span></span>
+        <button type="button" id="copy-task">{icon("copy")}复制任务提示词</button>
+      </div>
+      <div class="picked" aria-label="已选文档" role="group" hidden></div>
       <div class="pick-controls"><span role="status" id="selection"></span>
-        <button type="button" id="clear">清空</button><button type="button" id="save" class="secondary">{icon('download')}下载</button>
+        <button type="button" id="clear">清空</button>
+        <button type="button" id="share-docs" class="secondary" title="复制所选文档的链接" aria-label="复制所选文档的链接">{icon("link")}</button>
+        <button type="button" id="save" class="secondary">{icon('download')}下载</button>
         <button type="button" id="collect" class="primary">{icon("copy")}复制所选</button></div>
+      <label class="picker-search">{icon('search')}<input type="search" placeholder="搜索组件、模块或教程" aria-label="筛选文档"></label>
+      <div class="options"></div>
     </section>"""

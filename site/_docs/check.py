@@ -3,6 +3,7 @@ import argparse
 from functools import lru_cache
 from html.parser import HTMLParser
 import json
+import posixpath
 from pathlib import Path
 import re
 import subprocess
@@ -14,6 +15,7 @@ import zipfile
 from catalog import BASE, ROOT, HERE, CONTROLS, LIBRARIES
 from indexes import make_pages
 from release import RELEASE, VERSION
+from agent import RECIPES, START, SKILL, TRIALS, TRIAL_FILES, first_read, skill, task_url
 
 SITE = ROOT / "target/site"
 DOCS = SITE / "docs"
@@ -94,6 +96,58 @@ def link_target(href):
         check(unquote(url.fragment) in ids(target), f"Missing anchor {href}")
 
 
+def verify_assistant_files(pages, manifest, search, short):
+    start = (SITE / "llms-quickstart.txt").read_bytes()
+    check(start == first_read().encode() and len(start) <= 4096, "Keep the initial read within 4 KiB")
+    check(manifest["quickstart"] == START and manifest["skill"] == SKILL and manifest["trials"] == TRIALS,
+          "AI entry points are missing from manifest")
+    check(START in short and SKILL in short and START in (DOCS / "ai.md").read_text(encoding="utf-8"),
+          "Missing first-read link")
+    form = (DOCS / "examples/form.luau").read_text(encoding="utf-8").rstrip()
+    for source in (start.decode(), skill()):
+        check(re.findall(r"^```luau\n(.*?)\n```", source, re.M | re.S) == [form], "Stale getting-started example")
+    for url in re.findall(r"\]\(([^)\s]+)\)", start.decode()):
+        link_target(url)
+    sizes = {p["path"]: p["bytes"] for p in search}
+    for p in manifest["pages"]:
+        actual = (DOCS / ((p["path"] or "index") + ".md")).stat().st_size
+        check(p["bytes"] == sizes[p["path"]] == actual, "Stale context size: " + p["path"])
+    tasks = {item["key"]: item for item in manifest["tasks"]}
+    for key, title, task, paths in RECIPES:
+        check(all(path in pages and "/" in path for path in paths), "Bad task selection: " + key)
+        check(task_url(key) in short and tasks[key]["context"] == task_url(key) and tasks[key]["pages"] == paths,
+              "Missing task: " + key)
+        body = (DOCS / f"ai/tasks/{key}.txt").read_text(encoding="utf-8")
+        check(task in body and all(pages[path].export(pages).strip() in body for path in paths),
+              "Incomplete task context: " + title)
+    with zipfile.ZipFile(DOCS / "ai/louvre-ui.zip") as z:
+        expected = {"louvre-ui/references/" + p.path + ".md" for p in pages.values()
+                    if p.group in ("components", "guides", "modules", "reference")}
+        expected.update({"louvre-ui/SKILL.md", "louvre-ui/agents/openai.yaml", "louvre-ui/LICENSE"})
+        check(set(z.namelist()) == expected and len(z.namelist()) == len(expected), "Unexpected skill content")
+        check(z.read("louvre-ui/SKILL.md").decode() == skill(), "Stale SKILL.md")
+        check(z.read("louvre-ui/LICENSE") == (ROOT / "LICENSE").read_bytes(), "Missing skill license")
+        for name in z.namelist():
+            text = z.read(name).decode()
+            if not name.endswith(".md"):
+                continue
+            for url in re.findall(r"\]\(([^)\s]+)\)", text):
+                parts = urlsplit(url)
+                if parts.scheme:
+                    link_target(url)
+                elif parts.path:
+                    dest = posixpath.normpath(posixpath.join(posixpath.dirname(name), parts.path))
+                    check(dest in expected, f"{name}: missing offline reference {url}")
+    with zipfile.ZipFile(DOCS / "ai/first-drafts.zip") as z:
+        check(set(z.namelist()) == {"trials/" + path for path in (*TRIAL_FILES, "LICENSE")},
+              "Unexpected trial content")
+        for name in z.namelist():
+            path = ROOT / "LICENSE" if name.endswith("/LICENSE") else HERE / name
+            check(z.read(name) == path.read_bytes(), "Modified AI draft: " + name)
+    print(f"AI first read: {len(start):,} bytes. Checked {len(expected) - 3} offline references, "
+          f"{len(tasks)} task contexts and two first drafts.")
+
+
 def verify():
     pages = make_pages()
     short = (SITE / "llms.txt").read_text(encoding="utf-8")
@@ -108,6 +162,7 @@ def verify():
         lock = host.read("host/Cargo.lock").decode("utf-8")
         for crate in ("louvre-ui", "louvre-gpui"):
             check(f'name = "{crate}"\nversion = "{VERSION[1:]}"' in lock, f"Stale {crate} in host example")
+    verify_assistant_files(pages, manifest, search, short)
     urls = {element.text for element in ElementTree.parse(SITE / "sitemap.xml").iterfind(".//{*}loc")}
     check(urls == {BASE} | {p.url for p in pages.values()}, "Incomplete sitemap")
     check(set(pages) == {p["path"] for p in manifest["pages"]} == {p["path"] for p in search}, "Incomplete index")
@@ -163,7 +218,7 @@ def verify():
     print(f"Checked {len(pages)} pages, HTML/Markdown code parity, SDK coverage and {link_target.cache_info().currsize} link targets.")
 
 
-def run_examples(cli):
+def run_examples(cli, replay=False):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         examples = DOCS / "examples"
@@ -171,15 +226,32 @@ def run_examples(cli):
             with zipfile.ZipFile(examples / (project + ".zip")) as archive:
                 archive.extractall(root)
         files = sorted(examples.glob("*.luau")) + [root / "image", root / "project"]
+        with zipfile.ZipFile(DOCS / "ai/first-drafts.zip") as archive:
+            archive.extractall(root)
+        files += [root / "trials/tickets/main.luau", root / "trials/reader"]
         for path in files:
             subprocess.run([cli, "check", path], check=True, cwd=root, timeout=30, stdout=subprocess.DEVNULL)
         print(f"CLI passed for all {len(files)} standalone and project downloads.")
+        if replay:
+            total = 0
+            for app, events in (("tickets/main.luau", "tickets-events.json"), ("reader", "reader-events.json")):
+                task = root / "trials"
+                total += len(json.loads((task / events).read_bytes()))
+                result = subprocess.check_output([cli, "inspect", app, "--replay", events, "--json"],
+                                                 cwd=task, timeout=30)
+                output = json.loads(result)
+                check(output["pending_tasks"] == 0 and output["resources"]["timers"] == 0,
+                      f"Pending work after replaying {app}")
+            print(f"Both downloaded first drafts passed {total} replay steps.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", type=Path, help="Also check published scripts and unzipped projects with this CLI.")
+    parser.add_argument("--replay", action="store_true", help="Replay AI trial events with a compatible development CLI.")
     args = parser.parse_args()
+    if args.replay and not args.cli:
+        parser.error("--replay requires --cli")
     verify()
     if args.cli:
-        run_examples(args.cli.resolve())
+        run_examples(args.cli.resolve(), args.replay)

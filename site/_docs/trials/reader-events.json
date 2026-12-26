@@ -1,0 +1,64 @@
+[
+  {
+    "op": "expect",
+    "id": "pause",
+    "disabled": true
+  },
+  {
+    "op": "press",
+    "id": "start"
+  },
+  {
+    "op": "expect",
+    "id": "node-5",
+    "text": "第 2 页",
+    "timeout_ms": 2400
+  },
+  {
+    "op": "press",
+    "id": "pause"
+  },
+  {
+    "op": "expect",
+    "id": "start",
+    "disabled": false
+  },
+  {
+    "op": "press",
+    "id": "start"
+  },
+  {
+    "op": "expect",
+    "id": "node-5",
+    "text": "第 3 页",
+    "timeout_ms": 2400
+  },
+  {
+    "op": "press",
+    "id": "visibility"
+  },
+  {
+    "op": "expect",
+    "id": "start",
+    "present": false
+  },
+  {
+    "op": "press",
+    "id": "visibility"
+  },
+  {
+    "op": "expect",
+    "id": "node-5",
+    "text": "第 3 页"
+  },
+  {
+    "op": "expect",
+    "id": "start",
+    "disabled": false
+  },
+  {
+    "op": "expect",
+    "id": "pause",
+    "disabled": true
+  }
+]

@@ -1,0 +1,6 @@
+entry = "src/main.luau"
+
+[package]
+name = "Reader"
+version = "0.1.0"
+identifier = "org.example.reader"

@@ -112,6 +112,7 @@ all('[data-copy]').forEach(button => {
     const kind = button.dataset.copy;
     if (kind === 'code') copy($('code', button.closest('.snippet')).textContent, '已复制代码');
     if (kind === 'page') copy(readText(rawFor({path: root.dataset.page})), '已复制本页 Markdown，可粘贴给 AI');
+    if (kind === 'start') copy(readText(asset('../llms-quickstart.txt')), '已复制上手文档，可直接粘贴给 AI');
     if (kind === 'prompt') copy($('#prompt').content.textContent, '已复制提示词，可粘贴给 AI');
   };
 });
@@ -267,6 +268,18 @@ async function picker(el) {
   const docs = (await index()).filter(p => p.path.includes('/'));
   const options = $('.options', el);
   const selected = new Set();
+  const paths = new Map(docs.map(p => [p.path, p]));
+  const separator = '\n---\n\n';
+  const chosen = $('.picked', el);
+  const templates = all('[data-recipe]', el);
+  const task = $('.task-example', el);
+  const share = $('#share-docs');
+  const initial = new URLSearchParams(location.search).get('read');
+  function choose(list) {
+    selected.clear();
+    for (const path of list.split(',')) if (paths.has(path)) selected.add(paths.get(path));
+  }
+  if (initial) choose(initial);
   const find = $('.picker-search input', el);
   const collect = $('#collect');
   const save = $('#save');
@@ -281,8 +294,40 @@ async function picker(el) {
       item.box.checked = selected.has(item.page);
       if (!item.label.hidden) visible++;
     }
-    status.textContent = (visible ? '' : '没有匹配页面 · ') + '已选 ' + selected.size + ' 篇';
-    save.disabled = collect.disabled = clear.disabled = !selected.size;
+    const pages = Array.from(selected);
+    const list = pages.map(p => p.path).join(',');
+    const size = pages.reduce((n, p) => n + p.bytes, Math.max(0, pages.length - 1) * separator.length);
+    status.textContent = (visible ? '' : '没有匹配页面 · ') + '已选 ' + pages.length + ' 篇' +
+      (size ? ' · ' + size.toLocaleString('en-US') + ' 字节' : '');
+    save.disabled = collect.disabled = clear.disabled = share.disabled = !pages.length;
+    task.hidden = true;
+    for (const button of templates) {
+      const active = button.dataset.docs === list;
+      button.setAttribute('aria-pressed', String(active));
+      if (active) {
+        task.hidden = false;
+        $('span', task).textContent = button.title;
+        $('#copy-task').onclick = () => {
+          const publicURL = new URL('tasks/' + button.dataset.recipe + '.txt', $('link[rel=canonical]').href);
+          const prompt = $('#prompt').content.textContent + button.title +
+            '\n本任务的示例与接口资料见 ' + publicURL.href;
+          copy(prompt, '已复制任务提示词，可直接粘贴给 AI');
+        };
+      }
+    }
+    chosen.hidden = !pages.length;
+    chosen.replaceChildren(...pages.map((page, i) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = page.title + ' ×';
+      button.setAttribute('aria-label', '移除 ' + page.title);
+      button.onclick = () => {
+        selected.delete(page);
+        refresh();
+        (chosen.children[i] || chosen.lastElementChild || find).focus();
+      };
+      return button;
+    }));
   }
   for (const page of docs) {
     const label = document.createElement('label');
@@ -298,12 +343,23 @@ async function picker(el) {
     label.append(box, document.createTextNode(page.title));
     options.append(label);
   }
+  for (const button of templates) button.onclick = () => {
+    choose(button.dataset.docs);
+    find.value = '';
+    refresh();
+  };
+  share.onclick = () => {
+    const link = new URL(asset('ai/'));
+    link.searchParams.set('read', Array.from(selected, page => page.path).join(','));
+    link.hash = 'picker';
+    copy(link.href, '已复制所选文档的链接');
+  };
   find.oninput = refresh;
   clear.onclick = () => { selected.clear(); find.value = ''; refresh(); };
   async function combine() {
     const pages = Array.from(selected);
     const parts = await Promise.all(pages.map(p => readText(rawFor(p))));
-    return parts.join('\n---\n\n');
+    return parts.join(separator);
   }
   collect.onclick = () => copy(combine(), '已复制 ' + selected.size + ' 篇 Markdown 文档');
   save.onclick = async () => {
@@ -320,89 +376,16 @@ async function picker(el) {
   };
   refresh();
   el.hidden = false;
+  if (location.hash === '#picker') el.scrollIntoView({block:'start'});
 }
 if ($('#picker')) picker($('#picker')).catch(() => toast('组合工具暂时不可用，仍可查阅下方纯文本文档。'));
 
-function setupDemo(el) {
-  const mode = el.dataset.demo;
-  const buttons = all('[data-preview]');
-  const image = $('.stage img');
-  buttons.forEach(button => {
-    button.disabled = button.hidden = false;
-    button.onclick = () => {
-      buttons.forEach(item => item.setAttribute('aria-pressed', String(button === item)));
-      image.hidden = button.dataset.preview === 'web';
-      el.hidden = !image.hidden;
-    };
-  });
-  let count = 0;
-  const output = $('output', el);
-  const control = $('input, textarea', el);
-  const action = $('button', el);
-  const form = $('form', el);
-  const text = value => { output.textContent = value; };
-  switch (mode) {
-    case 'first-window':
-      action.onclick = () => text('已参观 ' + (++count) + ' 个展厅');
-      break;
-    case 'state':
-      action.onclick = () => { count++; text((count + 1) + ' 张票 · € ' + (count + 1) * 12); };
-      break;
-    case 'button':
-      action.onclick = () => text('已收藏 ' + (++count) + ' 件作品');
-      break;
-    case 'routes':
-      action.onclick = () => {
-        count = 1 - count;
-        text(count ? '展厅 7' : '请选择下一站');
-        action.textContent = count ? '返回' : '前往 7 号展厅';
-      };
-      break;
-    case 'input':
-      form.onsubmit = event => {
-        event.preventDefault();
-        text(control.value ? '你好，' + control.value : '等待提交');
-      };
-      break;
-    case 'form': {
-      const ready = () => Boolean(control.value.trim() && $('[type=checkbox]', el).checked);
-      form.oninput = () => { action.disabled = !ready(); };
-      form.onsubmit = event => {
-        event.preventDefault();
-        if (ready()) text(control.value + '，已登记');
-      };
-      break;
-    }
-    case 'async':
-      action.onclick = () => {
-        text('载入中…');
-        action.disabled = true;
-        setTimeout(() => { text('本周开放 8 个展厅'); action.disabled = false; }, 500);
-      };
-      break;
-    case 'slider':
-      control.oninput = () => text('音量 ' + control.value + '%');
-      break;
-    case 'progress': {
-      const meter = $('progress', el);
-      action.onclick = () => { meter.value = meter.value % meter.max + 1; };
-      break;
-    }
-    case 'checkbox':
-      control.onchange = () => text(control.checked ? '总计 € 17' : '总计 € 12');
-      break;
-    case 'toggle':
-      control.onchange = () => text(control.checked ? '已开启' : '已关闭');
-      break;
-    case 'text-area':
-      control.oninput = () => text(Array.from(control.value).length + ' 个码点');
-      break;
-    case 'tab':
-      all('button', el).forEach((tab, i, tabs) => tab.onclick = () => {
-        tabs.forEach(node => node.setAttribute('aria-pressed', String(tab === node)));
-        text(i ? '约翰内斯·维米尔' : '戴珍珠耳环的少女');
-      });
-      break;
-  }
+const labModule = name => asset('lab/' + name + '.js?v=' + root.dataset.cache);
+if ($('.web-demo')) {
+  import(labModule('session')).then(({attachPreview}) => attachPreview($('.preview')))
+    .catch(() => toast('网页预览未能加载，原生截图和源代码仍可用。'));
 }
-if ($('[data-demo]')) setupDemo($('[data-demo]'));
+if ($('.lab')) {
+  import(labModule('editor')).then(({attachEditor}) => attachEditor($('.lab'), {copy, toast, asset}))
+    .catch(() => toast('试写模块未能加载，刷新重试或下载源代码。'));
+}

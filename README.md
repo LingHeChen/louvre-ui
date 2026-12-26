@@ -2,11 +2,21 @@
 
 用 Luau 写原生桌面界面，保存脚本后预览变化。Louvre UI 的预编译 CLI 内置 Luau 和 GPUI，运行、调试和默认打包无需安装 Rust、Node.js 或 Luau 解释器。需要接入本地引擎时，可以在 Rust 宿主中注册数据、系统能力和后台任务。
 
-[项目主页](https://linghechen.github.io/louvre-ui/) · [交互示例](https://linghechen.github.io/louvre-ui/#examples) · [文档站](https://linghechen.github.io/louvre-ui/docs/) · [组件示例](https://linghechen.github.io/louvre-ui/docs/components/) · [给 AI 的文档](https://linghechen.github.io/louvre-ui/docs/ai/) · [下载 v0.5.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.5.0) · [CLI 手册](docs/CLI.md) · [按需打包与包体分析](docs/OPTIMIZATION.md) · [标准库与权限](docs/STANDARD-LIBRARY.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
+[项目主页](https://linghechen.github.io/louvre-ui/) · [交互示例](https://linghechen.github.io/louvre-ui/#examples) · [文档站](https://linghechen.github.io/louvre-ui/docs/) · [在线试写](https://linghechen.github.io/louvre-ui/docs/playground/) · [组件示例](https://linghechen.github.io/louvre-ui/docs/components/) · [给 AI 的文档](https://linghechen.github.io/louvre-ui/docs/ai/) · [下载 v0.5.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.5.0) · [CLI 手册](docs/CLI.md) · [按需打包与包体分析](docs/OPTIMIZATION.md) · [标准库与权限](docs/STANDARD-LIBRARY.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
+
+## 先在浏览器里试试
+
+打开[预约表单](https://linghechen.github.io/louvre-ui/docs/playground/?example=form)，输入姓名并勾选须知，看看提交按钮何时变为可用。把按钮文案改成自己喜欢的文字，点击「运行」即可查看变化。网页在本机用 WebAssembly 执行 Luau，通过网页控件显示结果。要看 GPUI 的原生效果，可以下载脚本，用 CLI 打开。
 
 ## 在编程助手中使用
 
-把 [llms.txt](https://linghechen.github.io/louvre-ui/llms.txt) 发给可以联网的助手，按需读取每个组件的 Markdown。例如 [Button 按钮](https://linghechen.github.io/louvre-ui/docs/components/button.md) 包含真实窗口截图、完整脚本、属性与事件说明。也可以[选择几篇文档一起复制](https://linghechen.github.io/louvre-ui/docs/ai/)，或直接下载[组件合集](https://linghechen.github.io/louvre-ui/llms-components.txt)、[全文](https://linghechen.github.io/louvre-ui/llms-full.txt)和 [JSON 清单](https://linghechen.github.io/louvre-ui/docs/manifest.json)。
+把下面这段发给能联网的助手，换掉最后一句就能用于自己的项目。
+
+> 先读 https://linghechen.github.io/louvre-ui/llms-quickstart.txt ，用 Louvre UI 和 Luau 给出完整脚本、运行命令和验证步骤。做一个票价计算器，每张票 15 元，至少买一张，勾选导览每单加 6 元。
+
+- 离线时可[下载 Skill](https://linghechen.github.io/louvre-ui/docs/ai/louvre-ui.zip)，解压并把 `louvre-ui` 文件夹导入支持 Agent Skills 的助手。也可以[按任务选文档并复制](https://linghechen.github.io/louvre-ui/docs/ai/)。
+- [llms.txt](https://linghechen.github.io/louvre-ui/llms.txt) 按主题列出 Markdown，[Button 示例](https://linghechen.github.io/louvre-ui/docs/components/button.md) 提供完整脚本、属性和事件。批量检索可使用 [JSON 清单](https://linghechen.github.io/louvre-ui/docs/manifest.json)、[组件合集](https://linghechen.github.io/louvre-ui/llms-components.txt)或[全文](https://linghechen.github.io/louvre-ui/llms-full.txt)。
+- [两份 AI 初稿与复查步骤](https://linghechen.github.io/louvre-ui/docs/ai/first-drafts.zip) 涵盖单文件计算器和多文件阅读器。对应的[运行时测试](site/_docs/host/tests/ai_trials.rs)会检查金额、翻页和组件卸载。
 
 ## 两分钟打开一个窗口
 
@@ -273,7 +283,7 @@ python3 -B site/_docs/check.py
 python3 -m http.server 8000 --bind 127.0.0.1 --directory target/site
 ```
 
-Windows 上的虚拟环境解释器位于 `target\site-tools\Scripts\python.exe`。构建时仅重建 `target/site`。文档原文、示例与截屏的维护方式见 [site/_docs/README.md](site/_docs/README.md)。[网站工作流](.github/workflows/pages.yml) 校验页面与示例，在 Chrome、Firefox 中测试后部署。更新发行版时同步核对 [下载页面](site/index.html)、[平台命令](site/site.js) 和文档中的版本提示。
+Windows 上的虚拟环境解释器位于 `target\site-tools\Scripts\python.exe`。构建时仅重建 `target/site`。首次生成在线试写资源时会从 npm 下载固定版本的 Luau Web 到 `target/docs-deps` 并校验摘要。文档原文、示例与截屏的维护方式见 [site/_docs/README.md](site/_docs/README.md)。[网站工作流](.github/workflows/pages.yml) 校验页面与示例，在 Chrome、Firefox 中测试后部署。更新发行版时同步核对 [下载页面](site/index.html)、[平台命令](site/site.js) 和文档中的版本提示。
 
 ## 许可证
 

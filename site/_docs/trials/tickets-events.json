@@ -1,0 +1,58 @@
+[
+  {
+    "op": "expect",
+    "id": "node-8",
+    "text": "总价 15 元"
+  },
+  {
+    "op": "expect",
+    "id": "decrease",
+    "disabled": true
+  },
+  {
+    "op": "press",
+    "id": "increase"
+  },
+  {
+    "op": "expect",
+    "id": "node-8",
+    "text": "总价 30 元"
+  },
+  {
+    "op": "expect",
+    "id": "decrease",
+    "disabled": false
+  },
+  {
+    "op": "press",
+    "id": "guided"
+  },
+  {
+    "op": "expect",
+    "id": "node-8",
+    "text": "总价 36 元"
+  },
+  {
+    "op": "press",
+    "id": "decrease"
+  },
+  {
+    "op": "expect",
+    "id": "node-8",
+    "text": "总价 21 元"
+  },
+  {
+    "op": "expect",
+    "id": "decrease",
+    "disabled": true
+  },
+  {
+    "op": "press",
+    "id": "guided"
+  },
+  {
+    "op": "expect",
+    "id": "node-8",
+    "text": "总价 15 元"
+  }
+]

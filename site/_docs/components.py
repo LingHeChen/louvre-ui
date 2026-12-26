@@ -72,7 +72,7 @@ prop("value", "Prop<number>", "当前数值，默认 0。可直接传入状态�
 prop("min", "number", "范围下界，默认 0。")
 prop("max", "number", "范围上界，默认 100。设置时应大于 min。")
 prop("onChange:num", "(number) -> ()", "接收新的数值，绑定 model 时状态已经写入。")
-prop("source", "Rows", "Rust 用 Host::register_rows 提供的行源。不能直接传 Luau 数组。", True)
+prop("source", "Rows", "本例用 Host::register_rows 提供行源。支持 ui.rows 的开发版也可把一页数据转成 Rows。不能直接传 Luau 数组。", True)
 prop("columns", "{Column}", "至少一列。每列含 title，可选 width（默认 150）和 tabular。上限 256 列。", True)
 prop("columns:list", "{Column}", "省略时显示每行第一项。即使指定列也不显示表头。")
 prop("rowHeight", "number", "固定行高，默认 38，允许 12 到 1000。")
