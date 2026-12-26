@@ -3,6 +3,11 @@ name: Native CLI
 on:
   push:
     branches: [main, 'release/**']
+    paths-ignore:
+      - 'site/**'
+      - 'scripts/check_site.py'
+      - '.github/workflows/pages.yml'
+      - 'README.md'
   workflow_dispatch:
     inputs:
       verify_size:
