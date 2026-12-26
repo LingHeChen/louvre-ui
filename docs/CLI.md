@@ -2,24 +2,24 @@
 
 ## 下载与启动
 
-**开发版** 使用 `louvre`，同时提供兼容入口 `louvre-ui`。Windows 对应 `louvre.exe` 和 `louvre-ui.exe`。发行包中两个程序放在同一目录即可，兼容入口会调用旁边的主程序。已有 `louvre-ui install` 和 `[scripts]` 继续有效。可用 `louvre help sync` 检查是否支持新版命令。
+[v0.5.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.5.0) 使用 `louvre` 作为主命令，保留 `louvre-ui` 兼容入口。Windows 对应 `louvre.exe` 和 `louvre-ui.exe`。请将两个程序放在同一目录，兼容入口会调用旁边的主程序。已有 `louvre-ui install` 和 `[scripts]` 继续有效。
 
-**下表是已发布的 v0.4.0**。该版本请使用包内示例、`louvre-ui` 和 `install`。新版锁文件、GitHub 直装、`analyze` 和 `--optimize` 需要开发版。新版构建方法见[开发手册](DEVELOPMENT.md#可选的源码安装)。
-
-从 [GitHub Releases](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) 下载压缩包和 `SHA256SUMS`。选择运行 CLI 的操作系统与 CPU 架构。核对压缩包的 SHA-256 后完整解压。安装或使用桌面 CLI 无需 Rust、Node.js、Python 或系统 Luau。源码构建、自动化验收脚本和可选类型分析各有独立的工具要求。
+按操作系统和 CPU 架构下载下表中的压缩包，用 [SHA256SUMS](https://github.com/LingHeChen/louvre-ui/releases/download/v0.5.0/SHA256SUMS) 核对后完整解压。在解压目录运行 `./louvre --version`，应显示 `louvre 0.5.0`。Windows PowerShell 使用 `.\louvre.exe --version`。运行、热更新和默认打包无需安装 Rust、Node.js、Python 或系统 Luau。编译 Rust 源码扩展及定制 `size`、`speed` 运行时需要[本机开发工具](DEVELOPMENT.md#可选的源码安装)。
 
 | 系统 | 下载包 | 在解压目录里运行 |
 | --- | --- | --- |
-| macOS Apple Silicon | `louvre-ui-0.4.0-macos-arm64.tar.gz` | `./louvre-ui dev examples/hello.luau` |
-| macOS Intel | `louvre-ui-0.4.0-macos-x64.tar.gz` | `./louvre-ui dev examples/hello.luau` |
-| Windows x64 | `louvre-ui-0.4.0-windows-x64.zip` | `.\louvre-ui.exe dev examples\hello.luau` |
-| Linux x64 | `louvre-ui-0.4.0-linux-x64.tar.gz` | `./louvre-ui dev examples/hello.luau` |
+| macOS Apple Silicon | [`louvre-ui-0.5.0-macos-arm64.tar.gz`](https://github.com/LingHeChen/louvre-ui/releases/download/v0.5.0/louvre-ui-0.5.0-macos-arm64.tar.gz) | `./louvre dev examples/hello.luau` |
+| macOS Intel | [`louvre-ui-0.5.0-macos-x64.tar.gz`](https://github.com/LingHeChen/louvre-ui/releases/download/v0.5.0/louvre-ui-0.5.0-macos-x64.tar.gz) | `./louvre dev examples/hello.luau` |
+| Windows x64 | [`louvre-ui-0.5.0-windows-x64.zip`](https://github.com/LingHeChen/louvre-ui/releases/download/v0.5.0/louvre-ui-0.5.0-windows-x64.zip) | `.\louvre.exe dev examples\hello.luau` |
+| Linux x64 | [`louvre-ui-0.5.0-linux-x64.tar.gz`](https://github.com/LingHeChen/louvre-ui/releases/download/v0.5.0/louvre-ui-0.5.0-linux-x64.tar.gz) | `./louvre dev examples/hello.luau` |
 
 macOS 可用 `shasum -a 256 文件名`，Linux 可用 `sha256sum 文件名`，PowerShell 可用 `Get-FileHash 文件名 -Algorithm SHA256`。解压目录中的 `THIRD_PARTY.txt` 按构建目标列出依赖及随库提供的许可文本。分发应用时请保留相关版权与许可声明。压缩包未做发行签名或公证，系统可能提示未知发布者。下载来源和校验值都应确认可信。
 
-运行窗口需要桌面图形环境。macOS 使用 Metal，Windows 使用 Direct3D 11。Linux x64 构建于 Ubuntu 24.04，需要兼容的 glibc、字体、Vulkan 驱动及 X11 或 Wayland 桌面。Ubuntu 上可以用 `ldd ./louvre-ui` 检查尚缺的动态库。无窗口的 `check`、`inspect` 和 `build` 不要求正在运行的图形会话。
+运行窗口需要桌面图形环境。macOS 使用 Metal，Windows 使用 Direct3D 11。Linux x64 构建于 Ubuntu 24.04，需要兼容的 glibc、字体、Vulkan 驱动及 X11 或 Wayland 桌面。Ubuntu 上可以用 `ldd ./louvre` 检查尚缺的动态库。无窗口的 `check`、`inspect` 和 `build` 不要求正在运行的图形会话。
 
-以下示例假定新版 CLI 所在目录已在 PATH 中。也可以直接使用可执行文件的绝对路径。
+**从 v0.4.0 升级**　更新主程序和兼容入口后，可在原项目中执行 `louvre sync --locked`。它会保留旧锁文件。所有协作者升级后，再用 `louvre lock` 迁移到格式 2 并提交变更，详细规则见[锁文件格式](PACKAGES.md#锁文件格式)。
+
+以下示例假定 CLI 所在目录已在 PATH 中。也可以直接使用可执行文件的绝对路径。
 
 ## 查询标准库
 
@@ -78,11 +78,11 @@ louvre sync my-app --locked
 
 ### GitHub 包
 
-开发版提供 `louvre help github`。安装公开仓库的包时，默认下载 Release 的预编译归档。使用 `--source` 可下载指定提交或标签的源码，原生扩展会由本机 Cargo 编译。两种模式可在同一项目中混用。下面安装一个预编译的 Rust 扩展和一个纯 Lua 源码包。
+运行 `louvre help github` 可离线查询用法。安装公开仓库的包时，默认下载 Release 的预编译归档。使用 `--source` 可下载指定提交或标签的源码，原生扩展会由本机 Cargo 编译。两种模式可在同一项目中混用。下面安装一个预编译的 Rust 扩展和一个纯 Lua 源码包。
 
 ```sh
-louvre add csv --github LingHeChen/louvre-ui@v0.4.0 --native
-louvre add github.com/LingHeChen/louvre-ui/packages/json@v0.4.0 --source
+louvre add csv --github LingHeChen/louvre-ui@v0.5.0 --native
+louvre add github.com/LingHeChen/louvre-ui/packages/json@v0.5.0 --source
 louvre list
 ```
 
@@ -117,7 +117,7 @@ tree = ["louvre", "inspect", "."]
 - `assets` 逐个声明图片，使用相对项目根目录的路径和正斜线。界面中使用相同的 `ui.Image { src = "assets/logo.png" }`。支持 PNG、JPEG、WebP、GIF、SVG、BMP、TIFF。最多 512 个文件，共 32 MiB。禁止符号链接、绝对路径和上级目录。单文件可用重复的 `--asset` 指定相对脚本目录的图片。
 - `[dependencies]` 声明 Lua 或 Luau 模块，`[native-dependencies]` 声明原生扩展。应用依赖与界面插件分别管理。
 - `[env]` 选择环境文件与允许读取的系统变量。`[permissions]` 声明目录、网络、进程和桌面权限。省略时不会加载项目的 `.env` 或允许任意系统访问。单文件可用内置模块，需要包、子窗口入口或额外权限时请创建项目。详见[标准库与权限](STANDARD-LIBRARY.md)。
-- `[extensions]` 将插件声明的扩展点映射到应用中的插槽 ID。[插件清单及授权](PLUGINS.md) 仍分别由 `plugin.json` 和 `plugins.json` 管理。CLI 0.4.0 使用插件 API 0.1.0，兼容已有 `^0.1` 插件。
+- `[extensions]` 将插件声明的扩展点映射到应用中的插槽 ID。[插件清单及授权](PLUGINS.md) 仍分别由 `plugin.json` 和 `plugins.json` 管理。CLI 0.5.0 使用插件 API 0.1.0，兼容已有 `^0.1` 插件。
 
 旧项目没有 `louvre.toml` 时，CLI 读取 `ui.json`。执行 `louvre migrate 路径` 可生成等价 TOML，原文件原样保留。两个文件同时存在时只读 TOML。配置有错会直接报错，避免悄悄切换到另一套配置。迁移命令拒绝覆盖已有文件。
 

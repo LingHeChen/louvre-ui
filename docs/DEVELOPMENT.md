@@ -1,6 +1,6 @@
 # Louvre UI · 项目、类型提示与调试
 
-把新版 CLI 所在目录加入 PATH。旧版 v0.4.0 的命令差异见 [CLI 手册](CLI.md)。也可以在解压目录直接运行 `./louvre`，Windows PowerShell 使用 `.\louvre.exe`。
+按 [CLI 手册](CLI.md#下载与启动) 下载 v0.5.0，将包含 `louvre` 和 `louvre-ui` 的目录加入 PATH。也可以在解压目录直接运行 `./louvre`，Windows PowerShell 使用 `.\louvre.exe`。
 
 ```sh
 louvre new my-app
@@ -148,7 +148,7 @@ python3 -B scripts/bench_reload.py target/release/louvre --rounds 9
 
 ### 从公开 GitHub 仓库安装
 
-常规 `cargo test` 使用内存模拟 GitHub 响应，无需访问 GitHub。另有联网测试，使用固定的 Louvre UI v0.4.0 Release、提交和源码树摘要。源码测试会用本机 Cargo 构建该提交下的 CSV 扩展，预编译测试与后续的离线运行、独立应用打包会从 PATH 中移除 Rust。
+常规 `cargo test` 使用内存模拟 GitHub 响应，无需访问 GitHub。跨版本联网测试固定使用 Louvre UI v0.4.0 的 Release、提交和源码树摘要，验证当前 CLI 仍能安装旧版依赖。源码测试会用本机 Cargo 构建该提交下的 CSV 扩展，预编译测试与后续的离线运行、独立应用打包会从 PATH 中移除 Rust。
 
 ```sh
 python3 -B scripts/smoke_github.py target/release/louvre --desktop

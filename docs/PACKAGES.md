@@ -1,10 +1,10 @@
 # 项目包与原生扩展
 
-Louvre UI v0.4.0 的[预编译 CLI](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) 可以安装纯 Lua、Luau 库和带预编译程序的原生扩展。使用预编译包只需要目标平台的 CLI。开发版还支持从 [GitHub](#从-github-安装) 下载源码，在本机编译原生扩展。
+Louvre UI v0.5.0 的[预编译 CLI](CLI.md#下载与启动) 可安装 Lua、Luau 库和原生扩展。从 [GitHub](#从-github-安装) 下载预编译包或纯脚本源码无需 Rust。选择从源码编译原生扩展时，CLI 会调用本机 Cargo。
 
 ## 先运行一个完整项目
 
-下文使用新版 `louvre`。如果使用已发布的 v0.4.0，请使用该压缩包内的示例和 `louvre-ui install`，旧版无法读取新版的 `format = 2`。从新版解压目录执行以下命令。macOS 和 Linux 用 `./louvre`，PowerShell 用 `.\louvre.exe`。关闭开发窗口后再打包。
+从 v0.5.0 解压目录执行以下命令。macOS 和 Linux 用 `./louvre`，PowerShell 用 `.\louvre.exe`。关闭开发窗口后再打包。旧项目升级时请注意[锁文件格式](#锁文件格式)，v0.4.0 无法读取 `format = 2`。
 
 ```sh
 ./louvre sync examples/package-lab --locked --offline
@@ -68,10 +68,10 @@ return ui.Text{result.name .. "  ¥" .. tostring(result.amount)}
 
 ### 试用独立发布的 CSV 扩展
 
-先核对[本次发布](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0)的来源、[对应的 CSV 实现](https://github.com/LingHeChen/louvre-ui/blob/v0.4.0/extensions/csv/src/main.rs)和 `SHA256SUMS`。`add --native` 会信任选中的外部扩展摘要。可在命令末尾附加 `--sha256` 和从可信渠道获取的 64 位小写十六进制摘要，在写入授权前验证。
+先核对[本次发布](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.5.0)的来源、[对应的 CSV 实现](https://github.com/LingHeChen/louvre-ui/blob/v0.5.0/extensions/csv/src/lib.rs)和 `SHA256SUMS`。`add --native` 会信任选中的外部扩展摘要。可在命令末尾附加 `--sha256` 和从可信渠道获取的 64 位小写十六进制摘要，在写入授权前验证。
 
 ```sh
-louvre add csv@1.0.0 --native --registry https://github.com/LingHeChen/louvre-ui/releases/download/v0.4.0/registry.toml
+louvre add csv@1.0.0 --native --registry https://github.com/LingHeChen/louvre-ui/releases/download/v0.5.0/registry.toml
 louvre list
 ```
 
@@ -83,11 +83,11 @@ local text = csv.encode({"sku", "note"}, {{"ORD-301", "中文, flower"}})
 assert(csv.parse(text)[1].note == "中文, flower")
 ```
 
-同一[索引](https://github.com/LingHeChen/louvre-ui/releases/download/v0.4.0/registry.toml)还提供 `json` 和 `classic` 的独立包。离线分发可把索引和相邻的 `.lvpk` 文件一起放进 `vendor/`，再用 `--registry vendor/registry.toml`。也可以直接执行 `louvre add csv --native --path vendor/csv-1.0.0.lvpk`。
+同一[索引](https://github.com/LingHeChen/louvre-ui/releases/download/v0.5.0/registry.toml)还提供 `json` 和 `classic` 的独立包。离线分发可把索引和相邻的 `.lvpk` 文件一起放进 `vendor/`，再用 `--registry vendor/registry.toml`。也可以直接执行 `louvre add csv --native --path vendor/csv-1.0.0.lvpk`。
 
 ## 从 GitHub 安装
 
-需要能运行 `louvre help github` 的新版 CLI。下文中的 `v0.4.0` 是**示例依赖的仓库标签**，该标签发布时的旧 CLI 仍需使用上面的 `--registry` 命令。
+可用 `louvre help github` 查看命令。下文中新安装包的命令使用 `v0.5.0` 仓库标签。配套的花店订单项目保留了已核验的 `v0.4.0` 依赖和摘要，演示如何按锁文件复现旧项目。
 
 [花店订单示例](../examples/github-packages/src/main.luau)默认使用预编译 CSV 扩展和 JSON 源码库。确认[锁定内容](../examples/github-packages/louvre.lock)和原生程序可信后，从仓库或解压目录运行以下命令。首次安装需要网络。窗口中可以查看三笔订单的备注。
 
@@ -101,35 +101,35 @@ louvre build examples/github-packages
 
 ```sh
 # 下载 Release 中的 .lvpk，不需要 Rust
-louvre add csv --github LingHeChen/louvre-ui@v0.4.0 --native
+louvre add csv --github LingHeChen/louvre-ui@v0.5.0 --native
 
 # 或者下载同一版本的源代码，用本机 Cargo 构建扩展
-louvre add github.com/LingHeChen/louvre-ui/extensions/csv@v0.4.0 --source --native
+louvre add github.com/LingHeChen/louvre-ui/extensions/csv@v0.5.0 --source --native
 ```
 
 预编译包中的原生程序已经由发布者编译。纯 Lua 和 Luau 模块在两种模式下都由 CLI 内置的 Luau 处理，无需自行安装 Rust。下面的命令直接使用仓库里的 `packages/json`。
 
 ```sh
-louvre add github.com/LingHeChen/louvre-ui/packages/json@v0.4.0 --source
+louvre add github.com/LingHeChen/louvre-ui/packages/json@v0.5.0 --source
 louvre list
 louvre check
 louvre build
 ```
 
-这些命令会在 `louvre.toml` 中写入依赖。以下示例混合使用两种来源。
+这些命令会在 `louvre.toml` 中写入依赖。下面是新项目混合使用两种来源的示例。
 
 ```toml
 [dependencies]
-json = { github = "LingHeChen/louvre-ui", tag = "v0.4.0", mode = "source", subdir = "packages/json", version = "^0.1.2" }
+json = { github = "LingHeChen/louvre-ui", tag = "v0.5.0", mode = "source", subdir = "packages/json", version = "^0.1.2" }
 
 [native-dependencies]
-csv = { github = "LingHeChen/louvre-ui", tag = "v0.4.0", mode = "prebuilt", version = "^1.0.0" }
+csv = { github = "LingHeChen/louvre-ui", tag = "v0.5.0", mode = "prebuilt", version = "^1.0.0" }
 ```
 
 ### 选仓库、版本和包
 
 - 支持公开的 `github.com` 仓库。`add github.com/作者/仓库@标签` 用仓库名推断包名，指定源码子目录时用最后一级目录名。名称不同或一个仓库发布多个包时，使用 `add 包名 --github 作者/仓库@标签`。`--tag` 与 `@标签` 等价。
-- `csv@^1` 约束 Louvre 的包版本，`--github LingHeChen/louvre-ui@v0.4.0` 指定仓库标签，两者可独立设置。省略标签时，在 GitHub 返回的前 100 个 Release 或标签中按稳定版 SemVer 从新到旧查找，再对包本身应用版本约束。无标签的源码仓库可以用 `--source --rev` 加 40 位小写提交 SHA。固定提交时 `update` 不会追踪分支。
+- `csv@^1` 约束 Louvre 的包版本，`--github LingHeChen/louvre-ui@v0.5.0` 指定仓库标签，两者可独立设置。省略标签时，在 GitHub 返回的前 100 个 Release 或标签中按稳定版 SemVer 从新到旧查找，再对包本身应用版本约束。无标签的源码仓库可以用 `--source --rev` 加 40 位小写提交 SHA。固定提交时 `update` 不会追踪分支。
 - `--prebuilt` 是默认值，`--mode prebuilt` 和 `--mode source` 可分别代替 `--prebuilt` 和 `--source`。没有兼容产物时预编译安装会失败，不会启动 Cargo。
 - Release 中的间接 Luau 依赖默认取自同一 Release。源码包的间接 Luau 依赖默认在同一提交的 `packages/包名` 下查找。需要换来源或引入原生依赖时，在主项目直接声明。
 - 远程归档只在依赖管理命令中下载。`sync --locked` 根据锁文件直接取固定的 Release 资产或提交，不必重新枚举标签。`sync --locked --offline` 需要已校验的本地快照，源码原生包还需当前平台上已获授权的构建产物。
@@ -139,7 +139,7 @@ csv = { github = "LingHeChen/louvre-ui", tag = "v0.4.0", mode = "prebuilt", vers
 首选用 `louvre pack` 生成 `.lvpk` 和 `registry.toml`，放在同一个 GitHub Release 下。安装时会核对索引中的 SHA-256 以及 GitHub 提供的资产摘要。也可以直接指定某个资产。
 
 ```sh
-louvre add json --github LingHeChen/louvre-ui@v0.4.0 --asset json-0.1.2.lvpk
+louvre add json --github LingHeChen/louvre-ui@v0.5.0 --asset json-0.1.2.lvpk
 ```
 
 没有索引时，CLI 可以识别 `名称-版本.lvpk` 和 `名称.lvpk`，也支持在后缀前加 `-macos-arm64`、`-windows-x64`、`-linux-x64` 等平台标记。直接选择的资产会校验 GitHub 提供的 SHA-256。也可用 `--sha256` 额外指定来自可信渠道的归档摘要。若旧资产缺少摘要且未使用索引，则必须提供 `--sha256`。多平台项目优先发布一份含所有目标的 `.lvpk`。分平台资产会把具体文件名写进锁文件。
@@ -174,7 +174,7 @@ classic = "^1.0"
 [native-dependencies]
 sqlite = "^1.0"
 regex = "^1.0"
-csv = { version = "=1.0.0", registry = "https://github.com/LingHeChen/louvre-ui/releases/download/v0.4.0/registry.toml" }
+csv = { version = "=1.0.0", registry = "https://github.com/LingHeChen/louvre-ui/releases/download/v0.5.0/registry.toml" }
 ```
 
 | 目的 | 命令 |
@@ -205,7 +205,7 @@ csv = { version = "=1.0.0", registry = "https://github.com/LingHeChen/louvre-ui/
 
 ### 锁文件格式
 
-下例是[花店订单项目](../examples/github-packages/louvre.toml)的完整锁文件。包按名称排序，每个包一条 `[[package]]`。纯脚本省略 `native = false`，没有子依赖时省略 `dependencies`。
+下例是[花店订单项目](../examples/github-packages/louvre.toml)的完整锁文件，保留了项目选定的 v0.4.0 仓库标签。包按名称排序，每个包一条 `[[package]]`。纯脚本省略 `native = false`，没有子依赖时省略 `dependencies`。
 
 ```toml
 format = 2
@@ -339,6 +339,6 @@ end)
 
 同步版本为 `require("host").call("native.batch", request)`。每批只能访问一个包，包含 1 至 64 个方法调用。发送前先检查整批方法名。请求合计和返回结果各限 1 MiB，通信共享 5 秒超时。业务错误在对应位置返回 `{error = "说明"}`，其余结果按顺序返回 `{ok = 值}`。协议错误、超时或取消会中断请求并回收客户端。批量操作没有事务语义，数据库写入的原子性需要扩展自己保证。
 
-开发版会按内容摘要复用已释放的程序文件，启动前逐字节核对。复用的只有可执行文件，应用之间不共享工作进程、连接或数据目录。开发模式下每次启动和发送都复核原生授权。`--in-process` 仅可用于实际需要的内置 `sqlite` 与 `regex`。此时调用在专用线程执行，仍有方法限制和超时，失去子进程级的崩溃隔离。取消是协作式的，SQLite 会主动检查中断信号。同步调用依然会阻塞发起它的线程。
+v0.5.0 会按内容摘要复用已释放的程序文件，启动前逐字节核对。复用的只有可执行文件，应用之间不共享工作进程、连接或数据目录。开发模式下每次启动和发送都复核原生授权。`--in-process` 仅可用于实际需要的内置 `sqlite` 与 `regex`。此时调用在专用线程执行，仍有方法限制和超时，失去子进程级的崩溃隔离。取消是协作式的，SQLite 会主动检查中断信号。同步调用依然会阻塞发起它的线程。
 
 协议 1 使用标准输入和标准输出，每行一条 UTF-8 JSON，含换行最多 1 MiB。请求形如 `{"protocol":1,"id":1,"method":"parse","params":{"text":"a\n1\n"}}`。成功响应形如 `{"protocol":1,"id":1,"outcome":{"ok":[{"a":"1"}]}}`，业务错误使用 `{"error":"说明"}` 作为 `outcome`。标准输出仅用于协议。每个包的请求串行处理，单次通信超时 5 秒。异常退出、超时、已开始的请求被取消、响应编号或协议错误会关闭该进程，下次调用重新启动，内存数据和旧连接句柄随之失效。

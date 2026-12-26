@@ -2,13 +2,13 @@
 
 用 Luau 写原生桌面界面，保存脚本后预览变化。Louvre UI 的预编译 CLI 内置 Luau 和 GPUI，运行、调试和默认打包无需安装 Rust、Node.js 或 Luau 解释器。需要接入本地引擎时，可以在 Rust 宿主中注册数据、系统能力和后台任务。
 
-[项目主页](https://linghechen.github.io/louvre-ui/) · [交互示例](https://linghechen.github.io/louvre-ui/#examples) · [下载 v0.4.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) · [CLI 手册](docs/CLI.md) · [按需打包与包体分析](docs/OPTIMIZATION.md) · [标准库与权限](docs/STANDARD-LIBRARY.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
+[项目主页](https://linghechen.github.io/louvre-ui/) · [交互示例](https://linghechen.github.io/louvre-ui/#examples) · [下载 v0.5.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.5.0) · [CLI 手册](docs/CLI.md) · [按需打包与包体分析](docs/OPTIMIZATION.md) · [标准库与权限](docs/STANDARD-LIBRARY.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
 
 ## 两分钟打开一个窗口
 
-本文使用开发版主命令 `louvre`。新版也提供 `louvre-ui` 兼容入口，解压后请将两个文件放在一起。macOS 和 Linux 在解压目录运行以下命令，Windows PowerShell 把 `./louvre` 换成 `.\louvre.exe`。
+按[平台和架构](docs/CLI.md#下载与启动)下载并完整解压 v0.5.0。主命令是 `louvre`，兼容入口 `louvre-ui` 需要和它放在同一目录。macOS 和 Linux 在解压目录运行以下命令，Windows PowerShell 把 `./louvre` 换成 `.\louvre.exe`。
 
-**已发布的 v0.4.0** 只有 `louvre-ui`，请配合压缩包内的示例使用 `louvre-ui install`。直接从 GitHub 安装包和下文的 `sync`、`lock`、`tree`、`analyze`、`--optimize` 需要[新版 CLI](docs/DEVELOPMENT.md#可选的源码安装)。
+从 v0.4.0 升级时，已有脚本里的 `louvre-ui install` 仍然有效。新版提供 GitHub 依赖、`sync`、`lock`、`tree` 和按需打包。旧项目迁移前请先阅读[锁文件格式](docs/PACKAGES.md#锁文件格式)。
 
 ```sh
 ./louvre --version
@@ -28,7 +28,7 @@
 
 ## 查看包体和精简应用
 
-开发版默认从程序入口追踪 Luau 依赖，裁剪未使用的模块、可安全删除的函数及原生扩展。用[票据核对](examples/optimizer)试一下。这个项目声明 5 个依赖，只需要 SQLite 和正则就能完成核对。
+默认打包从程序入口追踪 Luau 依赖，裁剪未使用的模块、可安全删除的函数及原生扩展。用[票据核对](examples/optimizer)试一下。这个项目声明 5 个依赖，只需要 SQLite 和正则就能完成核对。
 
 ```sh
 ./louvre sync examples/optimizer --locked --offline
@@ -68,17 +68,17 @@
 
 [春日花店](examples/package-lab/src/main.luau) 用原版 `rxi/json.lua` 读取订单，`rxi/classic` 创建对象，Rust `regex` 校验单号，`rusqlite` 统计 3 笔订单合计 412 元。成品位于 `examples/package-lab/dist/`。
 
-在自己的项目目录执行 `louvre add json`、`louvre add sqlite --native`，随后就可以用 `require("json")` 和 `require("sqlite")`。开发版 CLI 支持直接从 [GitHub 安装包](docs/PACKAGES.md#从-github-安装)。可用 `louvre help github` 检查当前 CLI 是否支持。[花店订单示例](examples/github-packages)混合使用预编译 CSV 扩展和 JSON 源码库。在自己的项目中，以下两条命令任选其一，都使用同一个 `require("csv")` 接口。
+在自己的项目目录执行 `louvre add json`、`louvre add sqlite --native`，随后就可以用 `require("json")` 和 `require("sqlite")`。v0.5.0 支持直接从 [GitHub 安装包](docs/PACKAGES.md#从-github-安装)。可用 `louvre help github` 查看用法。[花店订单示例](examples/github-packages)混合使用预编译 CSV 扩展和 JSON 源码库。在自己的项目中，以下两条命令任选其一，都使用同一个 `require("csv")` 接口。
 
 ```sh
 # 使用 GitHub Release 里的预编译包，无需 Rust
-louvre add csv --github LingHeChen/louvre-ui@v0.4.0 --native
+louvre add csv --github LingHeChen/louvre-ui@v0.5.0 --native
 
 # 使用 GitHub 源码，通过本机 Cargo 编译
-louvre add github.com/LingHeChen/louvre-ui/extensions/csv@v0.4.0 --source --native
+louvre add github.com/LingHeChen/louvre-ui/extensions/csv@v0.5.0 --source --native
 ```
 
-外部原生程序和 Cargo 构建脚本拥有本机用户权限，授权前请核对来源与摘要。这里的 `v0.4.0` 指依赖仓库的标签。已发布的 v0.4.0 CLI 仍可通过[索引安装](docs/PACKAGES.md#试用独立发布的-csv-扩展)。
+外部原生程序和 Cargo 构建脚本拥有本机用户权限，授权前请核对来源与摘要。这里的 `v0.5.0` 是仓库标签，CSV 扩展自身的版本是 `1.0.0`。也可以通过[索引安装](docs/PACKAGES.md#试用独立发布的-csv-扩展)。
 
 ## 同步项目依赖
 
@@ -260,7 +260,7 @@ cargo run --locked --release -p louvre-demos --bin benchmark -- 5
 
 在仓库根目录运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory site`，打开 [本地预览](http://127.0.0.1:8000/)。页面从 [site/examples](site/examples) 读取源码，浏览器用 JavaScript 演示交互。下载的脚本可直接用 Louvre UI 运行。
 
-提交前运行 `node --check site/site.js` 和 `python3 -B scripts/check_site.py`。[网站工作流](.github/workflows/pages.yml) 在 Chrome、Firefox 中检查页面，通过后部署到 GitHub Pages。[原生工作流](.github/workflows/cli.yml) 构建开发版 CLI 时也会执行这些 Luau 示例。更新下载版本时，同步核对 [下载链接和文件大小](site/index.html) 以及 [各平台命令](site/site.js)。
+提交前运行 `node --check site/site.js` 和 `python3 -B scripts/check_site.py`。[网站工作流](.github/workflows/pages.yml) 在 Chrome、Firefox 中检查页面，通过后部署到 GitHub Pages。[原生工作流](.github/workflows/cli.yml) 构建 CLI 时也会执行这些 Luau 示例。更新下载版本时，同步核对 [下载链接和文件大小](site/index.html) 以及 [各平台命令](site/site.js)。
 
 ## 许可证
 

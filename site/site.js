@@ -92,11 +92,11 @@ if (downloads.showModal) {
   downloads.onclick = event => { if (event.target === downloads) downloads.close(); };
 }
 
-// v0.4.0 ships the louvre-ui executable. Keep these commands tied to the release.
+// The compatibility launcher remains available for older project scripts.
 function setOS(os) {
   for (const button of $$('[data-os]')) button.setAttribute('aria-pressed', button.dataset.os === os);
   const windows = os === 'windows';
-  const command = windows ? '.\\louvre-ui.exe' : './louvre-ui';
+  const command = windows ? '.\\louvre.exe' : './louvre';
   const script = windows ? '.\\examples\\hello.luau' : 'examples/hello.luau';
   for (const action of ['dev', 'build']) $('#' + action).textContent = [command, action, script].join(' ');
   $('#output').textContent = windows ? 'examples\\dist\\hello.exe' :

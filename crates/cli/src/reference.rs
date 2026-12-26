@@ -89,16 +89,18 @@ pub(crate) fn lookup(name: &str) -> Result<String> {
         return Ok(help.into());
     }
     if name == "github" {
-        return Ok(r#"GitHub packages · public repositories
+        let version = env!("CARGO_PKG_VERSION");
+        return Ok(format!(
+            r#"GitHub packages · public repositories
 
 Use a prebuilt .lvpk from a GitHub release (default, no Rust needed)
-  louvre add csv --github LingHeChen/louvre-ui@v0.4.0 --native
+  louvre add csv --github LingHeChen/louvre-ui@v{version} --native
 
 Or build the same package from reviewed sources
-  louvre add github.com/LingHeChen/louvre-ui/extensions/csv@v0.4.0 --source --native
+  louvre add github.com/LingHeChen/louvre-ui/extensions/csv@v{version} --source --native
 
 For a pure Lua/Luau library, source mode requires no compiler installation
-  louvre add github.com/LingHeChen/louvre-ui/packages/json@v0.4.0 --source
+  louvre add github.com/LingHeChen/louvre-ui/packages/json@v{version} --source
 
 The repository tag selects a release or source tree. NAME@RANGE constrains
 the package's version. Omit the tag to search stable versions. For source
@@ -119,7 +121,7 @@ the repository and dependencies before granting access. --sha256 pins the
   louvre revoke csv
 
 See docs/PACKAGES.md for archive layout, checksums and lockfile semantics."#
-            .into());
+        ));
     }
     if name == "stdlib" {
         let direct = builtins().map(|(k, _)| k).collect::<Vec<_>>().join(" ");

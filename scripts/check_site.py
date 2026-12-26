@@ -120,6 +120,11 @@ def check_browser(name):
                 for system, suffix in (("windows", ".exe"), ("linux", "hello"), ("macos", ".app")):
                     find(f'[data-os="{system}"]').click()
                     check(find("#output").text.endswith(suffix), f"Wrong output for {system}")
+                    executable = r".\louvre.exe" if system == "windows" else "./louvre"
+                    script = r".\examples\hello.luau" if system == "windows" else "examples/hello.luau"
+                    for action in ("dev", "build"):
+                        check(find("#" + action).get_property("textContent") == f"{executable} {action} {script}",
+                              f"Wrong {action} command for {system}")
                 browser.set_window_size(500, 860)
                 center("header")
                 wait.until(lambda _: find("#menu").is_displayed())
@@ -135,7 +140,8 @@ def main():
     parser.add_argument("--browser", action="append", choices=("chrome", "firefox"), default=[])
     args = parser.parse_args()
     page = Page()
-    page.feed((SITE / "index.html").read_text(encoding="utf-8"))
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    page.feed(html)
     page.close()
     css = (SITE / "styles.css").read_text(encoding="utf-8")
     page.references.extend(re.findall(r'url\(["\x27]?([^)"\x27]+)', css))
@@ -145,7 +151,7 @@ def main():
         url = urlsplit(reference)
         if url.scheme == "https":
             if "/releases/download/" in url.path and "SHA256SUMS" not in url.path:
-                downloads.add(url.path.rsplit("/", 1)[-1])
+                downloads.add(reference)
             continue
         check(not url.scheme and not url.netloc and not url.path.startswith("/"),
               f"Use a relative path or HTTPS: {reference}")
@@ -162,8 +168,19 @@ def main():
     check(page.demos and page.demos == {
         f"examples/{file.name}" for file in (SITE / "examples").glob("*.luau")
     }, "Demo list and Luau scripts differ")
-    for platform in ("macos-arm64.tar.gz", "macos-x64.tar.gz", "windows-x64.zip", "linux-x64.tar.gz"):
-        check(any(name.endswith("-" + platform) for name in downloads), f"Missing download: {platform}")
+    repo = "https://github.com/LingHeChen/louvre-ui"
+    versions = set(re.findall(r'/releases/tag/v(\d+\.\d+\.\d+)', html))
+    check(len(versions) == 1, f"Inconsistent release tags: {versions}")
+    version = versions.pop()
+    base = f"{repo}/releases/download/v{version}"
+    platforms = ("macos-arm64.tar.gz", "macos-x64.tar.gz", "windows-x64.zip", "linux-x64.tar.gz")
+    expected = {f"{base}/louvre-ui-{version}-{platform}" for platform in platforms}
+    check(expected == downloads, f"Wrong downloads: {expected ^ downloads}")
+    check(f"{base}/SHA256SUMS" in page.references, "Missing release checksums")
+    check(f"{repo}/blob/v{version}/docs/CLI.md" in page.references, "Wrong CLI reference version")
+    for action in ("dev", "build"):
+        check(f'<code id="{action}">./louvre {action} examples/hello.luau</code>' in html,
+              f"Wrong default {action} command")
     for file in SITE.rglob("*"):
         check(not file.is_symlink(), f"Symlink in site: {file}")
     print(f"Verified {len(page.demos)} examples, {len(downloads)} downloads, "

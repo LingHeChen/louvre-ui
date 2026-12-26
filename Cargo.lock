@@ -3453,7 +3453,7 @@ dependencies = [
 
 [[package]]
 name = "louvre-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "adler2",
  "base64 0.22.1",
@@ -3499,7 +3499,7 @@ dependencies = [
 
 [[package]]
 name = "louvre-csv"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "csv",
  "louvre-native",
@@ -3509,7 +3509,7 @@ dependencies = [
 
 [[package]]
 name = "louvre-demos"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "louvre-gpui",
  "louvre-ui",
@@ -3518,7 +3518,7 @@ dependencies = [
 
 [[package]]
 name = "louvre-gpui"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -3538,7 +3538,7 @@ dependencies = [
 
 [[package]]
 name = "louvre-native"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3546,7 +3546,7 @@ dependencies = [
 
 [[package]]
 name = "louvre-plugins"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "louvre-ui",
  "semver",
@@ -3556,7 +3556,7 @@ dependencies = [
 
 [[package]]
 name = "louvre-regex"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "louvre-native",
  "regex",
@@ -3566,7 +3566,7 @@ dependencies = [
 
 [[package]]
 name = "louvre-sqlite"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "louvre-native",
  "rusqlite",
@@ -3576,7 +3576,7 @@ dependencies = [
 
 [[package]]
 name = "louvre-ui"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-channel 2.5.0",
  "mlua",

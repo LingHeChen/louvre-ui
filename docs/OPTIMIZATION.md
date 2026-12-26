@@ -1,6 +1,6 @@
 # Louvre UI · 按需打包与包体分析
 
-开发版桌面 CLI 提供 `analyze` 和四种构建模式。已发布的 v0.4.0 没有这些选项。用 `louvre help analyze` 检查本机版本，或按[源码安装说明](DEVELOPMENT.md#可选的源码安装)编译。
+[Louvre UI v0.5.0](CLI.md#下载与启动) 提供 `analyze` 和四种构建模式。运行 `louvre help analyze` 查看本机用法。默认的 `auto` 和全量对照 `none` 都可以直接用预编译 CLI。
 
 | 命令 | 成品内容 | 开发机需要 Rust |
 | --- | --- | --- |
@@ -13,7 +13,7 @@
 
 ## 实测一个项目
 
-在仓库或开发版 CLI 的解压目录中运行以下命令。把 CLI 加到 PATH，或给命令加上 `./` 前缀。
+在仓库或 v0.5.0 CLI 的解压目录中运行以下命令。把 CLI 加到 PATH，或给命令加上 `./` 前缀。
 
 ```sh
 louvre sync examples/optimizer --locked --offline
@@ -117,7 +117,7 @@ return {
 
 ### 运行时选择
 
-默认构建只需要预编译的开发版 CLI。它内置 12 个模板，`analyze` 只读索引，首次打包按需解压模板和最多两份共享字典。可复用的模板会按摘要校验。
+默认构建只需要预编译 CLI。它内置 12 个模板，`analyze` 只读索引，首次打包按需解压模板和最多两份共享字典。可复用的模板会按摘要校验。
 
 - 8 个模板提供全套控件。`core` 包含核心界面，`light` 增加环境、路径、时间和日志等能力，`files` 增加文件、配置和存储，`http` 在 `files` 上增加 HTTP。`base`、`network`、`tray`、`network+tray` 分别提供完整基础库、完整网络、托盘和两者组合。
 - 4 个精简模板面向只用基础控件的核心界面。`compact` 不含内置扩展，`compact+regex`、`compact+sqlite`、`compact+regex+sqlite` 分别只链接需要的内置库。它们通过同一个可执行文件启动独立工作进程，首次运行无需释放扩展程序。第三方同名包不能选中这些模板。
@@ -161,7 +161,7 @@ louvre cache prune --max-mib 512
 第三方扩展默认保留独立工作程序。只有可信任的 GitHub 源码包同时满足以下条件，才适合显式链接。
 
 - 保留可独立构建的工作程序、适配层、固定版本的 `Cargo.lock` 和原生扩展协议。用 [GitHub 源码模式](PACKAGES.md) 安装并在本机授权。
-- 作者在扩展自己的 `Cargo.toml` 中声明下方元数据。`src/lib.rs` 提供 `pub fn serve() -> std::io::Result<()>`，负责完整的标准输入输出协议。`src/main.rs` 仍可调用同一函数。仓库的 CSV 扩展提供了[元数据](../extensions/csv/Cargo.toml)、[可链接的库](../extensions/csv/src/lib.rs)和[独立程序](../extensions/csv/src/main.rs)。已发布的 v0.4.0 CSV 仍按独立程序使用。
+- 作者在扩展自己的 `Cargo.toml` 中声明下方元数据。`src/lib.rs` 提供 `pub fn serve() -> std::io::Result<()>`，负责完整的标准输入输出协议。`src/main.rs` 仍可调用同一函数。仓库的 CSV 扩展提供了[元数据](../extensions/csv/Cargo.toml)、[可链接的库](../extensions/csv/src/lib.rs)和[独立程序](../extensions/csv/src/main.rs)。可用 `louvre add github.com/LingHeChen/louvre-ui/extensions/csv@v0.5.0 --source --native` 安装支持链接的源码包。预编译的 CSV 包仍以独立程序运行。
 - 应用作者在每次构建时用 `--link-native` 点名需要合并的包。可重复指定不同包。仅有 Release 预编译包、缺少声明、未被项目引用或未授权的扩展不能通过此选项链接。
 
 ```toml
