@@ -1,0 +1,36 @@
+format = 2
+manifest_sha256 = "f8bc667471b66d95898c4ef2c3f062202a247d1a33f501f753d6229696ca4e94"
+
+[[package]]
+name = "http"
+version = "1.0.0"
+native = true
+source = "bundled"
+sha256 = "2f7720bd4241a7d48cb9db57d776e2f59d2b3a7e0482e977cf47c8be5afd5062"
+
+[[package]]
+name = "json"
+version = "0.1.2"
+source = "bundled"
+sha256 = "626c8c2f9afc876c2fb32d5e473f5c8f0681b36948694451af20a41478452d32"
+
+[[package]]
+name = "regex"
+version = "1.0.0"
+native = true
+source = "bundled"
+sha256 = "7a9f7906888f6972739a674255d03064ad10164049eb0c8ce6920160b96687f0"
+
+[[package]]
+name = "sqlite"
+version = "1.0.0"
+native = true
+source = "bundled"
+sha256 = "bb8d23a1ba3634de8e89286be74b4760ca8abb70b11809c8f18014e2f7fd7f81"
+
+[[package]]
+name = "tray"
+version = "1.0.0"
+native = true
+source = "bundled"
+sha256 = "8fd5bf45049981a8d3a0b7863af61bb81468bcc0ffee870fb1ef461cd56a9068"

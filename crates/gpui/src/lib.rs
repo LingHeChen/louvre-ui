@@ -4,18 +4,39 @@ mod animation;
 mod controls;
 mod desktop;
 pub use desktop::{ChildRefresh, DesktopCall, DesktopLease};
+
+/// Verify the linked GPUI crate itself when building a standalone runtime.
+#[doc(hidden)]
+pub fn compiled_renderers() -> &'static [&'static str] {
+    &[
+        #[cfg(louvre_cap = "canvas")]
+        "canvas",
+        #[cfg(louvre_cap = "grid")]
+        "grid",
+        #[cfg(louvre_cap = "image")]
+        "image",
+    ]
+}
+
 mod images;
 mod input;
 mod inspector;
 mod label;
 mod render;
+#[cfg(louvre_cap = "grid")]
 mod table;
 
-use animation::{advance_local, animation_active_local, animation_value, paint};
+#[cfg(louvre_cap = "canvas")]
+use animation::paint;
+use animation::{advance_local, animation_active_local, animation_value};
+#[cfg(louvre_cap = "canvas")]
+use gpui::PathBuilder;
+#[cfg(louvre_cap = "image")]
+use gpui::img;
 use gpui::{
-    AnyElement, App, Application, Bounds, BoxShadow, Context, FontWeight, IntoElement, PathBuilder,
-    Render, SharedString, Window, WindowBounds, WindowOptions, canvas, div, fill, img,
-    linear_color_stop, linear_gradient, point, prelude::*, px, rgb, rgba, size,
+    AnyElement, App, Application, Bounds, BoxShadow, Context, FontWeight, IntoElement, Render,
+    SharedString, Window, WindowBounds, WindowOptions, canvas, div, fill, linear_color_stop,
+    linear_gradient, point, prelude::*, px, rgb, rgba, size,
 };
 use louvre_ui::{Clock, Error, Event, Frame, Node, Renderer, Result, Runtime, Style};
 use render::ComponentView;

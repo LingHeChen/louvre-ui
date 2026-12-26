@@ -1,6 +1,9 @@
 //! Black box verification through the same commands as a downloaded CLI.
 use std::{fs, path::PathBuf, process::Command};
 
+#[path = "packages/sync.rs"]
+mod sync;
+
 struct Project(tempfile::TempDir);
 impl Project {
     fn create() -> Self {
@@ -13,7 +16,7 @@ impl Project {
         self.0.path().join("my-app")
     }
     fn exec(&self, args: &[&str], pass: bool) -> String {
-        let output = Command::new(env!("CARGO_BIN_EXE_louvre-ui"))
+        let output = Command::new(env!("CARGO_BIN_EXE_louvre"))
             .args(args)
             .current_dir(if self.root().is_dir() {
                 self.root()
@@ -355,4 +358,129 @@ fn install_rejects_wrong_architecture_and_implicit_native_dependencies() {
     assert_eq!(p.read("louvre.toml"), old);
     assert!(!p.root().join("louvre.lock").exists());
     assert!(!p.0.path().join("profile/approved").exists());
+}
+
+#[test]
+fn github_flags_and_manifest_validation_fail_before_network_or_writes() {
+    let p = Project::create();
+    p.exec(&["add", "json", "--offline"], true);
+    let before = p.snapshot();
+    let invalid: &[&[&str]] = &[
+        &["--source"],
+        &["--github", "owner/repo", "--prebuilt", "--source"],
+        &["--github", "owner/repo", "--mode", "auto"],
+        &["--github", "owner/repo", "--tag", "a", "--tag", "b"],
+        &["--github", "owner/repo", "--source", "--rev", "12345"],
+        &["--github", "owner/repo", "--subdir", "src"],
+        &["--github", "owner/repo", "--asset", "../file.lvpk"],
+        &[
+            "--github",
+            "owner/repo",
+            "--source",
+            "--asset",
+            "other.lvpk",
+        ],
+        &["--github", "owner/repo", "--features", "word"],
+        &["--github", "owner/repo", "--source", "--features", "word"],
+        &[
+            "--github",
+            "owner/repo",
+            "--source",
+            "--native",
+            "--bin",
+            "../bin",
+        ],
+        &[
+            "--github",
+            "owner/repo",
+            "--native",
+            "--source",
+            "--features",
+            "--locked",
+        ],
+        &["--github", "owner/repo", "--path", "vendor"],
+        &["--github", "owner/repo", "--registry", "registry.toml"],
+        &[
+            "--github",
+            "owner/repo",
+            "--source",
+            "--subdir",
+            "../outside",
+        ],
+        &["--github", "owner/repo.git"],
+        &["--github", "https://example.com/owner/repo"],
+        &["--github", "https://token@github.com/org/repo"],
+        &["--github", "owner/repo@../other"],
+        &["--github", "owner/repo@a?foo"],
+    ];
+    for flags in invalid {
+        let mut args = vec!["add", "demo", "--offline"];
+        args.extend_from_slice(flags);
+        let error = p.exec(&args, false);
+        assert!(
+            !error.contains("offline mode"),
+            "{args:?} bypassed validation"
+        );
+        assert_eq!(before, p.snapshot());
+    }
+    for args in [
+        &[
+            "add",
+            "github.com/org/demo@v1.0.0",
+            "--prebuilt",
+            "--offline",
+        ][..],
+        &[
+            "add",
+            "https://github.com/org/demo",
+            "--mode",
+            "source",
+            "--offline",
+        ],
+        &[
+            "add",
+            "org/repo/extensions/csv@v1.0.0",
+            "--native",
+            "--source",
+            "--offline",
+        ],
+        &[
+            "add",
+            "demo@^1",
+            "--github",
+            "org/repo",
+            "--native",
+            "--mode",
+            "source",
+            "--bin",
+            "demo",
+            "--features",
+            "word,excel",
+            "--no-default-features",
+            "--offline",
+        ],
+    ] {
+        let error = p.exec(args, false);
+        assert!(error.contains("offline mode"), "{args:?} {error}");
+        assert_eq!(before, p.snapshot());
+    }
+    assert!(!p.0.path().join("profile/approved").exists());
+    assert!(!p.root().join(".louvre/builds").exists());
+    for rule in [
+        "github='owner/repo',mode='unknown'",
+        "github='owner/repo',path='vendor'",
+        "github='owner/repo',registry='registry.toml'",
+        "github='owner/repo',mode='source',rev='abcdef'",
+        "github='owner/repo',mode='source',subdir='/absolute'",
+        "github='org/repo',mode='source',tag='v1',rev='1111111111111111111111111111111111111111'",
+        "github='org/repo',mode='source',features=['word']",
+    ] {
+        p.manifest(&format!("[dependencies]\ndemo = {{ {rule} }}"));
+        let error = p.exec(&["install", "--offline"], false);
+        assert!(
+            !error.contains("offline mode"),
+            "{rule} bypassed validation"
+        );
+        assert_eq!(before.1, p.read("louvre.lock"));
+    }
 }

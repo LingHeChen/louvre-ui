@@ -10,7 +10,7 @@ dialog = true
 clipboard = true
 
 [scripts]
-start = "louvre-ui run ."
-dev = "louvre-ui dev ."
-check = "louvre-ui check . --types"
-build = "louvre-ui build ."
+start = "louvre run ."
+dev = "louvre dev ."
+check = "louvre check . --types"
+build = "louvre build ."

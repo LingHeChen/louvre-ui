@@ -66,7 +66,7 @@ pub(super) fn scaffold(dir: &Path) -> Result<()> {
         include_str!("../templates/plugin.luau"),
     )?;
     sdk(dir)?;
-    println!("Created {id}. Run louvre-ui plugin add {dir:?} --project APP");
+    println!("Created {id}. Run louvre plugin add {dir:?} --project APP");
     Ok(())
 }
 

@@ -102,25 +102,33 @@ fn date(arg: Value) -> Result<Value> {
 }
 
 pub fn install(host: &mut Host) -> Result<()> {
-    host.register("std.path", |arg| path_op(arg).map_err(error))?;
-    host.register("std.time", |arg| date(arg).map_err(error))?;
-    let epoch = std::time::Instant::now();
-    host.register("std.clock", move |_: ()| {
-        Ok(epoch.elapsed().as_secs_f64() * 1000.)
-    })?;
-    host.register_action("std.log", |(level, text): (String, String)| {
-        if !matches!(level.as_str(), "debug" | "info" | "warn" | "error") || text.len() > 16384 {
-            return Err(error("invalid log level or message over 16 KiB"));
-        }
-        Ok(move || {
-            let _ = writeln!(
-                std::io::stderr(),
-                "{} [{level}] {text}",
-                Utc::now().to_rfc3339()
-            );
-        })
-    })?;
-    host.register("std.system", |_: ()| {
+    if cfg!(louvre_cap = "path") {
+        host.register("std.path", |arg| path_op(arg).map_err(error))?;
+    }
+    if cfg!(louvre_cap = "time") {
+        host.register("std.time", |arg| date(arg).map_err(error))?;
+        let epoch = std::time::Instant::now();
+        host.register("std.clock", move |_: ()| {
+            Ok(epoch.elapsed().as_secs_f64() * 1000.)
+        })?;
+    }
+    if cfg!(louvre_cap = "log") {
+        host.register_action("std.log", |(level, text): (String, String)| {
+            if !matches!(level.as_str(), "debug" | "info" | "warn" | "error") || text.len() > 16384
+            {
+                return Err(error("invalid log level or message over 16 KiB"));
+            }
+            Ok(move || {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "{} [{level}] {text}",
+                    Utc::now().to_rfc3339()
+                );
+            })
+        })?;
+    }
+    if cfg!(louvre_cap = "system") {
+        host.register("std.system", |_: ()| {
         let mut s = sysinfo::System::new();
         s.refresh_memory();
         s.refresh_cpu_list(sysinfo::CpuRefreshKind::new());
@@ -131,5 +139,6 @@ pub fn install(host: &mut Host) -> Result<()> {
             "totalMemory":s.total_memory(),"availableMemory":s.available_memory()}),
         )
     })?;
+    }
     Ok(())
 }

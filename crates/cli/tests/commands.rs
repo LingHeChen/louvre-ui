@@ -5,7 +5,7 @@ use std::{
 };
 
 fn run(cmd: &str, project: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_louvre-ui"))
+    Command::new(env!("CARGO_BIN_EXE_louvre"))
         .arg(cmd)
         .arg(project)
         .args(args)
@@ -89,7 +89,7 @@ fn check_types_when_analyzer_is_available() {
 }
 
 fn plugin(app: &Path, args: &[&str], should_succeed: bool) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_louvre-ui"))
+    let output = Command::new(env!("CARGO_BIN_EXE_louvre"))
         .arg("plugin")
         .args(args)
         .arg("--project")
@@ -196,7 +196,7 @@ fn catalog_resolves_dependencies_before_writing_and_keeps_permissions_separate()
 
 #[test]
 fn cli_and_scaffolds_use_the_same_product_name() {
-    let cli = env!("CARGO_BIN_EXE_louvre-ui");
+    let cli = env!("CARGO_BIN_EXE_louvre");
     let output = |flag| {
         let result = Command::new(cli).arg(flag).output().unwrap();
         assert!(result.status.success());
@@ -204,18 +204,18 @@ fn cli_and_scaffolds_use_the_same_product_name() {
     };
     assert_eq!(
         output("--version").trim(),
-        concat!("louvre-ui ", env!("CARGO_PKG_VERSION"))
+        concat!("louvre ", env!("CARGO_PKG_VERSION"))
     );
     let help = output("--help");
     assert!(help.starts_with("Louvre UI"));
-    assert!(help.contains("louvre-ui dev"));
-    assert!(help.contains("louvre-ui plugin add"));
+    assert!(help.contains("louvre dev"));
+    assert!(help.contains("louvre plugin add"));
 
     let root = tempfile::tempdir().unwrap();
     let app = root.path().join("app");
     let addon = root.path().join("counter");
-    assert!(ok("new", &app, &[]).contains("louvre-ui dev"));
-    assert!(ok("new", &addon, &["--plugin"]).contains("louvre-ui plugin add"));
+    assert!(ok("new", &app, &[]).contains("louvre dev"));
+    assert!(ok("new", &addon, &["--plugin"]).contains("louvre plugin add"));
     assert!(
         fs::read_to_string(app.join("src/main.luau"))
             .unwrap()

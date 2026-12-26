@@ -1,21 +1,37 @@
 //! Shared network executor for verified stock packages. Origins are checked
 //! before DNS or proxy resolution. Every stream also holds an owner lease.
+#[cfg(any(feature = "net-http", feature = "net-sse", feature = "net-ws"))]
 mod http;
+#[cfg(louvre_streams)]
 mod sockets;
+#[cfg(feature = "net-sse")]
 mod sse;
 
-use super::{Host, Pool, Result, Settings, Value, error, files::Storage, json, string};
+use super::json;
+use super::{Host, Pool, Result, Settings, Value, error, files::Storage, string};
+#[cfg(any(
+    feature = "net-http",
+    feature = "net-tcp",
+    feature = "net-udp",
+    feature = "net-ws"
+))]
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use louvre_ui::{Cancellation, Completion};
 use std::{
-    collections::{BTreeSet, HashMap},
-    sync::{Arc, Mutex, OnceLock},
+    collections::BTreeSet,
+    sync::{Arc, OnceLock},
     time::Duration,
 };
-use tokio::{runtime::Runtime, sync::watch};
+#[cfg(louvre_streams)]
+use std::{collections::HashMap, sync::Mutex};
+use tokio::runtime::Runtime;
+#[cfg(louvre_streams)]
+use tokio::sync::watch;
 use url::Url;
 
+#[cfg(feature = "net-http")]
 const MAX: usize = 8 * 1024 * 1024;
+#[cfg(louvre_streams)]
 const FRAME: usize = 1024 * 1024;
 
 type Origin = (String, String, u16);
@@ -55,13 +71,17 @@ fn grants(config: &Settings) -> Result<BTreeSet<Origin>> {
         .collect()
 }
 
+#[cfg(louvre_streams)]
 struct Slot {
     closed: watch::Sender<bool>,
     socket: OnceLock<sockets::Socket>,
 }
+#[cfg(louvre_streams)]
 #[derive(Default)]
 struct Streams(Mutex<HashMap<String, Arc<Slot>>>);
+#[cfg(louvre_streams)]
 struct Lease(Arc<Streams>, String, Arc<Slot>);
+#[cfg(louvre_streams)]
 impl Drop for Lease {
     fn drop(&mut self) {
         let mut streams = self.0.0.lock().expect("streams");
@@ -74,6 +94,7 @@ impl Drop for Lease {
         self.2.closed.send_replace(true);
     }
 }
+#[cfg(louvre_streams)]
 impl Streams {
     fn lease(self: &Arc<Self>, id: String) -> Lease {
         let slot = Arc::new(Slot {
@@ -96,8 +117,11 @@ struct Network {
     allowed: BTreeSet<Origin>,
     pool: Pool,
     live: bool,
+    #[cfg(feature = "net-http")]
     files: Arc<Storage>,
+    #[cfg(louvre_streams)]
     streams: Arc<Streams>,
+    #[cfg(any(feature = "net-http", feature = "net-sse"))]
     client: OnceLock<reqwest::Client>,
 }
 
@@ -121,15 +145,19 @@ impl Network {
         token: Cancellation,
         deadline: std::time::Instant,
     ) -> Result<Value> {
+        #[cfg(not(feature = "net-http"))]
+        let _ = (token, deadline);
         let service = string(&req, "service")?;
         if !self.live {
             return Err("network unavailable during preview".into());
         }
         if !self.pool.has_service(service) {
-            return Err(format!("install with louvre-ui add {service} --native").into());
+            return Err(format!("install with louvre add {service} --native").into());
         }
         match service {
+            #[cfg(feature = "net-http")]
             "http" => self.http(&req, token, deadline).await,
+            #[cfg(louvre_streams)]
             "ws" | "tcp" | "udp" | "sse" => {
                 let id = string(&req, "id")?;
                 let slot = self
@@ -192,15 +220,22 @@ pub fn install(
     files: Arc<Storage>,
     live: bool,
 ) -> Result<()> {
+    #[cfg(not(feature = "net-http"))]
+    let _ = files;
+    #[cfg(louvre_streams)]
     let streams = Arc::new(Streams::default());
     let net = Arc::new(Network {
         allowed: grants(cfg)?,
         pool: pool.clone(),
+        #[cfg(feature = "net-http")]
         files,
         live,
+        #[cfg(louvre_streams)]
         streams: streams.clone(),
+        #[cfg(any(feature = "net-http", feature = "net-sse"))]
         client: OnceLock::new(),
     });
+    #[cfg(louvre_streams)]
     host.register_resource("std.connection", move |id: String| {
         uuid::Uuid::parse_str(&id).map_err(error)?;
         let streams = streams.clone();
@@ -209,11 +244,12 @@ pub fn install(
     host.register_deferred("std.net", move |req, token, done| {
         start(net.clone(), req, token, done)
     })?;
+    #[cfg(feature = "net-http")]
     host.register("std.json.decode", |text: String| {
         serde_json::from_str::<Value>(&text).map_err(error)
     })?;
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "network"))]
 mod tests;

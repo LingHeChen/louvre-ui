@@ -11,4 +11,5 @@ Copyright (c) 2026 LingHeChen
 - `packages/json` 收录 [rxi/json.lua 0.1.2](https://github.com/rxi/json.lua/tree/dbf4b2dd2eb7c23be2773c89eb059dadd6436f94) 的原版源码，保留 [MIT 许可](packages/json/LICENSE)。
 - `packages/classic` 收录 [rxi/classic](https://github.com/rxi/classic/tree/e5610756c98ac2f8facd7ab90c94e1a097ecd2c6) 的原版源码，保留 [MIT 许可](packages/classic/LICENSE)。`1.0.0` 是 Louvre 包装版本。
 - SQLite、正则和 CSV 扩展使用 `rusqlite`、`regex` 与 `csv`。扩展接口的版本独立于上游 crate 版本。发行包 `THIRD_PARTY.txt` 列出各目标的依赖与许可文本。
-- 运行时压缩使用 `ruzstd` 与 `flate2` 等组件。网络和系统集成使用 `tokio`、`reqwest`、`tokio-tungstenite`、`cap-std`、`notify-rust`、`muda`、`global-hotkey` 以及目标平台的托盘实现。完整版本见 [Cargo.lock](Cargo.lock)，各平台的 `THIRD_PARTY.txt` 按实际构建的依赖生成。
+- CLI 的 Luau 静态分析使用 `tree-sitter`、`tree-sitter-language` 和 `tree-sitter-luau`（MIT）。应用运行时仍由 Luau 编译和执行字节码。
+- GitHub 源码归档由 `zip` 读取。运行时压缩使用 `ruzstd` 与 `flate2` 等组件。网络和系统集成使用 `tokio`、`reqwest`、`tokio-tungstenite`、`cap-std`、`notify-rust`、`muda`、`global-hotkey` 以及目标平台的托盘实现。完整版本见 [Cargo.lock](Cargo.lock)，各平台的 `THIRD_PARTY.txt` 按实际构建的依赖生成。

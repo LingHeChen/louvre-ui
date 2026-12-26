@@ -4,21 +4,21 @@
 
 ## 先运行示例
 
-在[预编译 CLI](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) 的解压目录执行。PowerShell 将 `./louvre-ui` 换成 `.\louvre-ui.exe`，关闭上一个窗口后再运行下一项。
+在新版 CLI 的解压目录执行。如使用 [v0.4.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) 的配套示例，命令名用 `louvre-ui`，将 `sync` 换成 `install`。PowerShell 将 `./louvre` 换成 `.\louvre.exe`，关闭上一个窗口后再运行下一项。
 
 ```sh
-./louvre-ui dev examples/async.luau
-./louvre-ui dev examples/desktop
-./louvre-ui install examples/network --locked --offline
-./louvre-ui dev examples/network
-./louvre-ui build examples/network
+./louvre dev examples/async.luau
+./louvre dev examples/desktop
+./louvre sync examples/network --locked --offline
+./louvre dev examples/network
+./louvre build examples/network
 ```
 
 - [单文件示例](../examples/async.luau) 点击「并行加载」，两项任务按传入顺序返回。快速连点只触发最后一次。加载时再次点击可同时取消两项任务。
 - [纸笺](../examples/desktop/src/main.luau) 编辑一段文字，打开独立预览窗口，试试右键菜单、复制和保存。草稿保存在当前应用的数据目录。
 - [网络示例](../examples/network/src/main.luau) 点击「刷新」后访问 `https://httpbin.org/json`。再次点击可取消。安装时无需联网，实际请求需要网络。
 
-单独的 `.luau` 文件可使用内置模块和应用私有目录。要声明外部访问、添加包或打开另一个脚本窗口，请使用 `louvre-ui new my-app` 生成项目。以下命令假定 CLI 已在 PATH。
+单独的 `.luau` 文件可使用内置模块和应用私有目录。要声明外部访问、添加包或打开另一个脚本窗口，请使用 `louvre new my-app` 生成项目。以下命令假定 CLI 已在 PATH。
 
 ## 异步、状态和路由
 
@@ -152,10 +152,12 @@ end)
 | `base64` | 内置 | `encode(bytes)`、`decode(text)`，支持包含零字节的字符串 |
 | `uuid` | 内置 | `v4()` 或 `new()` |
 | `collection` | 内置 | `map`、`filter`、`groupBy`、`reduce`、`unique`、`sortBy` |
-| `json` | `louvre-ui add json --offline` | 原版 `rxi/json.lua` 的 `encode`、`decode` |
-| `regex` | `louvre-ui add regex --native --offline` | `isMatch`、`find`、`findAsync` |
-| `sqlite` | `louvre-ui add sqlite --native --offline` | `open`，数据库对象支持 `:execute`、`:query`、`:queryAsync`、`:close` |
+| `json` | `louvre add json --offline` | 原版 `rxi/json.lua` 的 `encode`、`decode` |
+| `regex` | `louvre add regex --native --offline` | `isMatch`、`find`、`findAsync` |
+| `sqlite` | `louvre add sqlite --native --offline` | `open`，数据库对象支持 `:execute`、`:query`、`:queryAsync`、`:close` |
 | `csv` | [从发行索引安装](PACKAGES.md) | `parse`、`encode`、`parseAsync` |
+
+开发版提供 `await(task.run("native.prewarm", {package = "regex"}))` 和 `await(task.run("native.batchAsync", request))`。只在需要提前启动或聚合同一包的多个操作时使用。直接使用 `regex` 或 `sqlite` 仍然会按需启动。请求格式、部分失败处理与进程隔离见[预热与批量请求](PACKAGES.md#预热与批量请求)。
 
 ```luau
 local task, sqlite = require("task"), require("sqlite")
@@ -173,11 +175,11 @@ end)
 在项目目录中安装需要的服务。`add` 修改清单和锁文件。服务和类型定义随对应平台的 CLI 分发，网络访问必须另外声明。
 
 ```sh
-louvre-ui add http --native --offline
-louvre-ui add ws --native --offline
-louvre-ui add sse --native --offline
-louvre-ui add tcp --native --offline
-louvre-ui add udp --native --offline
+louvre add http --native --offline
+louvre add ws --native --offline
+louvre add sse --native --offline
+louvre add tcp --native --offline
+louvre add udp --native --offline
 ```
 
 ```toml
@@ -243,7 +245,7 @@ end
 | `dialog` | `open`、`openMany`、`save`、`directory`、`message`、`confirm`。单选取消返回 `nil`，多选取消返回空列表 |
 | `clipboard` | `readText()`、`writeText(text)`，也可写作 `read`、`write` |
 | `notification` | `show(title, body?)`。实际显示取决于系统的通知策略 |
-| `tray` | `louvre-ui add tray --native --offline` 后使用 `create({items = items, tooltip = "纸笺"}, handler)`。可选 `icon` 为 PNG 字节串 |
+| `tray` | `louvre add tray --native --offline` 后使用 `create({items = items, tooltip = "纸笺"}, handler)`。可选 `icon` 为 PNG 字节串 |
 | `menu` | `set(items, handler, title?)`、`bar(groups, handler)`、`context(items, handler)`。`await(menu.popup(items))` 返回选中项 ID 或 `nil` |
 | `shortcut` | `register(chord, fn)` 注册应用内快捷键，`global(chord, fn)` 注册系统快捷键。`mod` 在 macOS 上为 ⌘，其他平台为 Ctrl |
 | `shell` | `openUrl(url)` 打开 HTTP(S) 页面，`open(path)` 打开已授权的文档，`reveal(path)` 在文件管理器中显示 |
@@ -322,6 +324,6 @@ tray = true
 
 ## 类型和发布
 
-`louvre-ui check --types` 调用本机 `luau-analyze`。CLI 在临时副本中注入异步函数签名并解析 `require("state")`、`require("@sdk/state")` 和项目包名，不改动源文件。为编辑器运行 `louvre-ui sdk .` 获取[内置接口定义](../crates/cli/sdk)。原生包的类型随安装写入 `.louvre/`。运行时的 `await` 支持多个返回值，静态类型 `Task<T>` 描述第一项。
+`louvre check --types` 调用本机 `luau-analyze`。CLI 在临时副本中注入异步函数签名并解析 `require("state")`、`require("@sdk/state")` 和项目包名，不改动源文件。为编辑器运行 `louvre sdk .` 获取[内置接口定义](../crates/cli/sdk)。原生包的类型随安装写入 `.louvre/`。运行时的 `await` 支持多个返回值，静态类型 `Task<T>` 描述第一项。
 
-发行 CLI 内置基础、网络、托盘和网络加托盘四套压缩运行时。`build` 根据锁定的依赖选择一套，按需加入原生工作进程。删除未使用的服务依赖后再构建即可切换到更小的成品。给用户分发的是 `dist/` 下的应用，无需携带开发 CLI、包缓存或 Rust 工具链。详见[平台打包与签名](CLI.md#打包与分发)和[扩展包索引](PACKAGES.md)。
+开发版发行模板包括核心、基础、网络、托盘和网络加托盘五种。`build` 默认按入口可达的依赖选择一套，按需加入原生工作程序。`louvre analyze` 可以追踪每项依赖，`louvre build --optimize=size` 还可用 Rust 逐项编译所需的标准库和网络服务。模块之间的依赖会自动补齐，权限仍需显式授予。详见[按需打包](OPTIMIZATION.md)。给用户分发的是 `dist/` 下的应用，无需携带开发 CLI、包缓存或 Rust 工具链。详见[平台打包与签名](CLI.md#打包与分发)和[扩展包索引](PACKAGES.md)。

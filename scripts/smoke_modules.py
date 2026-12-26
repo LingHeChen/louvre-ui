@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import tempfile
 
-from smoke_cli import MAC, SUFFIX, call, isolated, native_runner, require
+from smoke_cli import MAC, SUFFIX, call, copy_cli, isolated, native_runner, require
 
 BUILTINS = """app base64 clipboard collection dialog dirs env event fs host i18n log menu
 notification path process router screen shell shortcut state store system task time timer toml
@@ -92,8 +92,7 @@ def verify(cli, registry, desktop=False, types=False):
         out.mkdir()
         env = isolated(root)
         env.update(LOUVRE_HOME=str(development / "user"), TEST_LIVE_VAR="private-builder-123-XYZ")
-        binary = development / cli.name
-        shutil.copy2(cli, binary)
+        binary = copy_cli(cli, development)
         (project / "src/main.luau").write_text(MAIN.replace("__IMPORTS__", imports), encoding="utf-8")
         (project / "louvre.toml").write_text(
             '[package]\nname="All"\nidentifier="org.louvre-ui.all"\n'

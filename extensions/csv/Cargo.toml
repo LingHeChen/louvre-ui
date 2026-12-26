@@ -5,6 +5,9 @@ edition.workspace = true
 publish.workspace = true
 license-file.workspace = true
 
+[package.metadata.louvre]
+link = "worker-v1"
+
 [dependencies]
 louvre-native = { path = "../../crates/native-sdk" }
 serde.workspace = true

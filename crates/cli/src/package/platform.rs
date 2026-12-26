@@ -101,3 +101,34 @@ fn gui_subsystem(original: &mut std::io::Cursor<&[u8]>, file: &mut File) -> Resu
     file.write_all(&2u16.to_le_bytes())?;
     Ok(())
 }
+
+/// Check the selected native code and the final bytecode together before
+/// publishing. The macOS DMG's source .app still lives in the staging dir.
+pub(super) fn verify(out: &Path, _format: &str, _info: &Metadata) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    let executable = {
+        let app = if _format == "dmg" {
+            out.parent()
+                .ok_or("missing build directory")?
+                .join("image")
+                .join(format!("{}.app", _info.name))
+        } else {
+            out.to_path_buf()
+        };
+        app.join("Contents/MacOS/LouvreRuntime")
+    };
+    #[cfg(not(target_os = "macos"))]
+    let executable = out;
+    let output = std::process::Command::new(executable)
+        .arg("--louvre-check")
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "specialized runtime check failed ({}): {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        )
+        .into());
+    }
+    Ok(())
+}

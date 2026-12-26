@@ -43,7 +43,7 @@ fn shell(body: &str, args: &[OsString]) -> Result<Command> {
     } else {
         cmd.arg("-c")
             .arg(format!(r#"{body} "$@""#))
-            .arg("louvre-ui")
+            .arg("louvre")
             .args(args);
     }
     Ok(cmd)
@@ -78,9 +78,25 @@ fn shell(body: &str, args: &[OsString]) -> Result<Command> {
 
 fn command(script: &Script, args: &[OsString], cli: &Path) -> Result<Command> {
     match script {
-        Script::Shell(s) => shell(s, args),
+        Script::Shell(s) => {
+            // A developer may have copied just one binary. Resolve either
+            // leading CLI spelling to this executable, even with an empty PATH.
+            let body = s.trim_start();
+            for name in ["louvre", "louvre-ui"] {
+                if let Some(rest) = body.strip_prefix(name)
+                    && (rest.is_empty() || rest.starts_with(char::is_whitespace))
+                {
+                    #[cfg(windows)]
+                    let exe = r#""%LOUVRE_UI%""#;
+                    #[cfg(not(windows))]
+                    let exe = r#""$LOUVRE_UI""#;
+                    return shell(&format!("{exe}{rest}"), args);
+                }
+            }
+            shell(s, args)
+        }
         Script::Argv(a) => {
-            let mut cmd = Command::new(if a[0] == "louvre-ui" {
+            let mut cmd = Command::new(if matches!(a[0].as_str(), "louvre" | "louvre-ui") {
                 cli
             } else {
                 Path::new(&a[0])
@@ -115,7 +131,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<ExitCode> {
     let scripts = manifest::load(&dir)?.scripts;
     if !scripts.contains_key(&name) {
         return Err(
-            format!("unknown script {name:?}. Use louvre-ui scripts to list commands.").into(),
+            format!("unknown script {name:?}. Use louvre scripts to list commands.").into(),
         );
     }
     let depth = env::var("LOUVRE_SCRIPT_DEPTH")

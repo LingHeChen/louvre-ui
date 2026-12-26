@@ -407,21 +407,27 @@ impl Storage {
     }
 }
 pub fn install(host: &mut Host, storage: Arc<Storage>) -> Result<()> {
-    let dirs = storage.dirs.clone();
-    host.register("std.dirs", move |_: ()| Ok(dirs.clone()))?;
-    let files = storage.clone();
-    host.register_task("std.fs", move |req, token| {
-        if token.is_cancelled() {
-            return Err(error("cancelled"));
-        }
-        files.operation(req, &token).map_err(error)
-    })?;
-    host.register_task("std.store", move |req, token| {
-        if token.is_cancelled() {
-            return Err(error("cancelled"));
-        }
-        storage.store(req, &token).map_err(error)
-    })?;
+    if cfg!(louvre_cap = "dirs") {
+        let dirs = storage.dirs.clone();
+        host.register("std.dirs", move |_: ()| Ok(dirs.clone()))?;
+    }
+    if cfg!(louvre_cap = "fs") {
+        let files = storage.clone();
+        host.register_task("std.fs", move |req, token| {
+            if token.is_cancelled() {
+                return Err(error("cancelled"));
+            }
+            files.operation(req, &token).map_err(error)
+        })?;
+    }
+    if cfg!(louvre_cap = "store") {
+        host.register_task("std.store", move |req, token| {
+            if token.is_cancelled() {
+                return Err(error("cancelled"));
+            }
+            storage.store(req, &token).map_err(error)
+        })?;
+    }
     Ok(())
 }
 

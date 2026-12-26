@@ -2,7 +2,7 @@
 //! appears and backtrack across registry versions, with a bounded search.
 use super::{
     Archive, Graph, Lock, MAX_PACKAGES, MAX_TOTAL, Manifest, Pin, Result, Selected, Source,
-    Version, VersionReq, archive, bundled, cached, digest, registry, roots,
+    Version, VersionReq, archive, bundled, cached, digest, github, registry, roots,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -23,6 +23,31 @@ impl Need {
     }
 }
 
+pub(super) fn dependency_source(pin: &Pin, dep: &str) -> Result<Source> {
+    Ok(match &pin.source {
+        Source::Registry(_) => pin.source.clone(),
+        Source::Github(spec) => {
+            let resolved = pin.github.as_ref().ok_or("missing GitHub resolution")?;
+            // A package may name Luau peers, never choose a new remote
+            // or opt the application into another native build.
+            let mut peer = github::Spec {
+                github: spec.github.clone(),
+                mode: spec.mode,
+                ..Default::default()
+            };
+            match spec.mode {
+                github::Mode::Prebuilt => peer.tag = resolved.tag.clone(),
+                github::Mode::Source => {
+                    peer.rev = resolved.commit.clone();
+                    peer.subdir = Some(format!("packages/{dep}"));
+                }
+            }
+            Source::Github(Box::new(peer))
+        }
+        _ => Source::Bundled,
+    })
+}
+
 fn requirements(config: &Manifest, graph: &Graph) -> Result<BTreeMap<String, Need>> {
     let mut required = BTreeMap::new();
     let direct = roots(config)?;
@@ -38,10 +63,7 @@ fn requirements(config: &Manifest, graph: &Graph) -> Result<BTreeMap<String, Nee
     }
     for p in graph.values() {
         for (dep, range) in &p.archive.manifest.dependencies {
-            let origin = match &p.pin.source {
-                Source::Registry(_) => p.pin.source.clone(),
-                _ => Source::Bundled,
-            };
+            let origin = dependency_source(&p.pin, dep)?;
             let need = required.entry(dep.to_owned()).or_insert_with(|| Need {
                 ranges: vec![],
                 source: origin.clone(),
@@ -121,6 +143,7 @@ struct Solver<'a> {
     offline: bool,
     locked: bool,
     steps: usize,
+    github: &'a mut github::Client,
 }
 
 impl Solver<'_> {
@@ -134,13 +157,14 @@ impl Solver<'_> {
             .filter(|p| need.accepts(p))
             .cloned()
     }
-    fn fetch(&self, name: &str, pin: Pin) -> Result<Arc<Selected>> {
+    fn fetch(&mut self, name: &str, pin: Pin) -> Result<Arc<Selected>> {
         let bytes = match cached(self.root, &pin.sha256)? {
             Some(b) => b,
             None => match &pin.source {
                 Source::Bundled => bundled::package(name)?.bytes()?,
                 Source::Path(rel) => read_local(self.root, rel)?,
                 Source::Registry(index) => registry::archive(self.root, index, &pin, self.offline)?,
+                Source::Github(spec) => self.github.bytes(spec, &pin, name)?,
             },
         };
         Selected::verify(name, pin, bytes)
@@ -165,11 +189,68 @@ impl Solver<'_> {
         if let Some(pin) = pinned.as_ref() {
             graph.insert(name.clone(), self.fetch(&name, pin.clone())?);
             let result = self.resolve(graph.clone());
-            if result.is_ok() || self.locked || self.offline {
+            // An offline install can still backtrack through local registry
+            // versions when a new requirement conflicts with a previous pin.
+            let local_index =
+                matches!(&need.source, Source::Registry(index) if registry::is_local(index));
+            if result.is_ok() || self.locked || (self.offline && !local_index) {
                 return result;
             }
             conflict = result.err();
             graph.remove(&name);
+        }
+        if let Source::Github(spec) = &need.source {
+            let mut wrong_kind = false;
+            for choice in self.github.choices(spec)? {
+                for pin in self.github.candidates(choice, spec, &name, need.native)? {
+                    if self.steps >= 512 {
+                        return Err("dependency search limit exceeded".into());
+                    }
+                    if pin.native != need.native {
+                        wrong_kind = true;
+                        continue;
+                    }
+                    if !need.accepts(&pin) || Some(&pin) == pinned.as_ref() {
+                        continue;
+                    }
+                    spec.validate_pin(&pin)?;
+                    graph.insert(name.clone(), self.fetch(&name, pin)?);
+                    match self.resolve(graph.clone()) {
+                        Ok(found) => return Ok(found),
+                        Err(error) => conflict = Some(error),
+                    }
+                }
+            }
+            if let Some(error) = conflict {
+                return Err(error);
+            }
+            if wrong_kind {
+                return Err(if need.native {
+                    format!("{name} is a Lua/Luau library, remove --native").into()
+                } else {
+                    format!("{name} is a native extension, review it and declare it with --native")
+                        .into()
+                });
+            }
+            let ranges = need
+                .ranges
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            let hint = match spec.mode {
+                github::Mode::Prebuilt => {
+                    "check the release tag and .lvpk asset, or explicitly choose --source"
+                }
+                github::Mode::Source => {
+                    "check the tag and --subdir, or specify a full commit with --rev"
+                }
+            };
+            return Err(format!(
+                "no compatible {name} ({ranges}) on github.com/{}, {hint}",
+                spec.github
+            )
+            .into());
         }
         let choices = match &need.source {
             Source::Registry(location) => {
@@ -199,6 +280,7 @@ impl Solver<'_> {
                     source: need.source.clone(),
                     native: archive.manifest.native.is_some(),
                     artifact: None,
+                    github: None,
                 };
                 if pin.native != need.native {
                     return Err(format!(
@@ -253,10 +335,11 @@ pub(super) fn resolve(
     refresh: Option<&str>,
     locked: bool,
     offline: bool,
+    github: &mut github::Client,
 ) -> Result<(Lock, Graph)> {
     let fingerprint = Lock::fingerprint(config)?;
     if locked && !previous.is_some_and(|p| p.manifest_sha256 == fingerprint) {
-        return Err("louvre.lock is missing or out of date, run louvre-ui install".into());
+        return Err("louvre.lock is missing or out of date, run louvre sync".into());
     }
     let mut solver = Solver {
         root,
@@ -267,17 +350,11 @@ pub(super) fn resolve(
         offline,
         locked,
         steps: 0,
+        github,
     };
     let graph = solver.resolve(Graph::new())?;
-    let lock = Lock {
-        format: 1,
-        manifest_sha256: fingerprint,
-        packages: graph
-            .iter()
-            .map(|(n, p)| (n.clone(), p.pin.clone()))
-            .collect(),
-    };
-    if locked && Some(&lock) != previous {
+    let lock = Lock::from_graph(fingerprint, &graph);
+    if locked && !previous.is_some_and(|prior| prior.matches_resolution(&lock)) {
         return Err("locked graph does not match this project".into());
     }
     Ok((lock, graph))

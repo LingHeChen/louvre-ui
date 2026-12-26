@@ -166,7 +166,7 @@ KEY="DEFAULT_SECRET"
     let project = Project::read(dir, false)?;
     let app = project.start()?;
     assert_eq!(app.frame().root.text, "LOCAL_SECRET");
-    let payload = Payload::build(&project, Metadata::new(dir, &project, None)?, dir, &[])?;
+    let mut payload = Payload::build(&project, Metadata::new(dir, &project, None)?, dir, &[])?;
     let serialized = serde_json::to_string(&payload)?;
     assert!(!serialized.contains("_SECRET"));
     assert!(!serialized.contains(".env.local"));

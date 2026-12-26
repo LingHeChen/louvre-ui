@@ -1,8 +1,9 @@
-format = 1
+format = 2
 manifest_sha256 = "5db28bbb8413ce39813e8942124b8cc583286f6c606f9115f6673e46eb32b02c"
 
-[packages.http]
+[[package]]
+name = "http"
 version = "1.0.0"
+native = true
 source = "bundled"
 sha256 = "2f7720bd4241a7d48cb9db57d776e2f59d2b3a7e0482e977cf47c8be5afd5062"
-native = true

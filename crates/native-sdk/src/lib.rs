@@ -61,7 +61,9 @@ pub fn frame(value: &impl Serialize) -> io::Result<Vec<u8>> {
     Ok(data)
 }
 
-fn reply<T: DeserializeOwned>(
+/// Use the same typed request validation and bounded result for either
+/// an isolated worker or a trusted, statically linked built-in handler.
+pub fn reply<T: DeserializeOwned>(
     request: Request,
     handler: &mut impl FnMut(T) -> Result<Value, String>,
 ) -> io::Result<Vec<u8>> {

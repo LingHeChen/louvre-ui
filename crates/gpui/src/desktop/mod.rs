@@ -229,7 +229,8 @@ impl View {
         }
         let req = &call.request;
         let op = req["op"].as_str().unwrap_or("");
-        if op.starts_with("window.")
+        if cfg!(louvre_cap = "window")
+            && op.starts_with("window.")
             && op != "window.open"
             && let Some(id) = req.get("target").and_then(Value::as_str)
             && id != self.services.id
@@ -246,12 +247,14 @@ impl View {
                 call.fail("window not found")
             };
         }
-        if op.starts_with("dialog.") {
+        if cfg!(louvre_cap = "dialog") && op.starts_with("dialog.") {
             return dialogs::show(call, window, cx);
         }
         let result = match op {
-            "clipboard.read" => Ok(json!(cx.read_from_clipboard().and_then(|c| c.text()))),
-            "clipboard.write" => req["text"]
+            "clipboard.read" if cfg!(louvre_cap = "clipboard") => {
+                Ok(json!(cx.read_from_clipboard().and_then(|c| c.text())))
+            }
+            "clipboard.write" if cfg!(louvre_cap = "clipboard") => req["text"]
                 .as_str()
                 .filter(|s| s.len() <= 8 * 1024 * 1024 && !s.contains('\0'))
                 .ok_or_else(|| error("invalid clipboard text"))
@@ -259,29 +262,31 @@ impl View {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(s.into()));
                     Value::Bool(true)
                 }),
-            "shell.url" => text(req, "url").map(|s| {
+            "shell.url" if cfg!(louvre_cap = "shell") => text(req, "url").map(|s| {
                 cx.open_url(s);
                 true.into()
             }),
-            "shell.reveal" => text(req, "path").map(|s| {
+            "shell.reveal" if cfg!(louvre_cap = "shell") => text(req, "path").map(|s| {
                 cx.reveal_path(Path::new(s));
                 true.into()
             }),
-            "shell.open" => text(req, "path").map(|s| {
+            "shell.open" if cfg!(louvre_cap = "shell") => text(req, "path").map(|s| {
                 cx.open_with_system(Path::new(s));
                 true.into()
             }),
-            "screen.list" => Ok(windows::displays(window, cx)),
-            "system.theme" => Ok(windows::theme(window).into()),
-            "window.open" => self.open(req, call.create.take(), cx),
-            "window.post" => {
+            "screen.list" if cfg!(louvre_cap = "screen") => Ok(windows::displays(window, cx)),
+            "system.theme" if cfg!(louvre_cap = "system") => Ok(windows::theme(window).into()),
+            "window.open" if cfg!(louvre_cap = "window") => self.open(req, call.create.take(), cx),
+            "window.post" if cfg!(louvre_cap = "window") => {
                 self.signal(
                     json!({"kind":"message","value":req["data"],"from":req["from"]}),
                     cx,
                 );
                 Ok(true.into())
             }
-            _ if op.starts_with("window.") => self.services.window(req, op, window, cx),
+            _ if cfg!(louvre_cap = "window") && op.starts_with("window.") => {
+                self.services.window(req, op, window, cx)
+            }
             _ => self
                 .services
                 .bindings

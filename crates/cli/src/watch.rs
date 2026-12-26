@@ -1,5 +1,7 @@
+mod events;
 use super::{Project, Result};
 use crate::{native::Pool, stdlib::Settings};
+use events::Events;
 use louvre_gpui::{ChildRefresh, Desktop};
 use louvre_ui::{Error, Runtime};
 use std::{
@@ -10,6 +12,8 @@ use std::{
 
 #[derive(PartialEq, Eq)]
 struct Stamp {
+    #[cfg(unix)]
+    inode: u64,
     modified: SystemTime,
     size: u64,
     kind: std::fs::FileType,
@@ -18,6 +22,8 @@ struct Stamp {
 fn stamp(path: &Path) -> Option<Stamp> {
     let stat = std::fs::symlink_metadata(path).ok()?;
     Some(Stamp {
+        #[cfg(unix)]
+        inode: std::os::unix::fs::MetadataExt::ino(&stat),
         modified: stat.modified().ok()?,
         size: stat.len(),
         kind: stat.file_type(),
@@ -26,6 +32,23 @@ fn stamp(path: &Path) -> Option<Stamp> {
 
 struct Files(Vec<(PathBuf, Option<Stamp>)>, Instant);
 impl Files {
+    fn same_targets(&self, next: &Self) -> bool {
+        self.0.len() == next.0.len()
+            && self.0.iter().zip(&next.0).all(|((a, old), (b, new))| {
+                a == b
+                    && match (old, new) {
+                        (Some(old), Some(new)) => {
+                            #[cfg(unix)]
+                            if old.inode != new.inode {
+                                return false;
+                            }
+                            old.kind == new.kind
+                        }
+                        (None, None) => true,
+                        _ => false,
+                    }
+            })
+    }
     fn collect(project: &Project, root: &Path) -> Self {
         Self(
             project
@@ -120,21 +143,38 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
         }
     };
     let committed = Arc::new(Mutex::new(committed));
-    eprintln!("Watching {} · {}", path.display(), app.frame().title);
+    let title = app.frame().title.clone();
     std::thread::Builder::new()
         .name("louvre-watch".into())
         .spawn(move || {
             let mut sent = initial;
             let mut previous = sent.clone();
             let mut files = sent.as_ref().ok().map(|p| Files::collect(p, &path));
+            let mut events = files.as_ref().and_then(Events::subscribe);
+            eprintln!("Watching {} · {}", path.display(), title);
             while !handle.is_closed() {
-                // Two matching snapshots debounce partial saves and rename-on-write editors.
-                std::thread::sleep(Duration::from_millis(180));
-                if files.as_ref().is_some_and(Files::unchanged) {
+                let count = files.as_ref().map_or(0, |f| f.0.len());
+                let wake = Events::wait(events.as_ref(), previous != sent, count);
+                if handle.is_closed() {
+                    break;
+                }
+                if !wake && files.as_ref().is_some_and(Files::unchanged) {
                     continue;
                 }
                 let current = read();
-                if current != sent && current == previous {
+                let stable = current == previous;
+                // Refresh watches before committing. A replace-by-rename
+                // editor may swap the inode even when the text is unchanged.
+                if stable || current == sent {
+                    let next = current.as_ref().ok().map(|p| Files::collect(p, &path));
+                    if let Some(fresh) = &next
+                        && files.as_ref().is_none_or(|old| !old.same_targets(fresh))
+                    {
+                        events = Events::subscribe(fresh);
+                    }
+                    files = next;
+                }
+                if current != sent && stable {
                     let next = current.clone();
                     let pool = pool.clone();
                     let committed = committed.clone();
@@ -153,11 +193,6 @@ pub(super) fn open(path: PathBuf, dev: bool) -> Result<()> {
                         sent = current.clone();
                     }
                 }
-                files = if current == sent {
-                    current.as_ref().ok().map(|p| Files::collect(p, &path))
-                } else {
-                    None
-                };
                 previous = current;
             }
         })?;
@@ -229,6 +264,19 @@ mod tests {
         assert!(paths.unchanged());
         std::fs::write(&file, "return require('ui').Text{'updated'}")?;
         assert!(!paths.unchanged());
+        let changed = Files::collect(&single, &file);
+        assert!(
+            paths.same_targets(&changed),
+            "in-place saves can reuse subscriptions"
+        );
+        let replacement = root.join("replacement");
+        std::fs::write(&replacement, "return require('ui').Text{'updated'}")?;
+        std::fs::rename(&replacement, &file)?;
+        #[cfg(unix)]
+        assert!(
+            !changed.same_targets(&Files::collect(&single, &file)),
+            "rename must rearm the vnode"
+        );
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/workbench");
         let p = Project::read(&base, true)?;
         for rel in [

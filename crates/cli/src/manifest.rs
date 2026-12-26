@@ -18,6 +18,12 @@ pub struct Package {
     pub identifier: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub assets: Vec<String>,
+    /// Additional GPUI elements kept for data-driven user interfaces.
+    #[serde(rename = "keep-renderers", skip_serializing_if = "Vec::is_empty")]
+    pub keep_renderers: Vec<String>,
+    /// Exhaustive module candidates for computed imports, by caller.
+    #[serde(rename = "dynamic-imports", skip_serializing_if = "BTreeMap::is_empty")]
+    pub dynamic_imports: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]

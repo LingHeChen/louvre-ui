@@ -7,7 +7,15 @@ use rusqlite::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, path::PathBuf, time::Duration};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 #[derive(Deserialize)]
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
@@ -29,9 +37,10 @@ pub struct Statement {
 pub struct Store {
     connections: BTreeMap<u32, Connection>,
     next: u32,
+    embedded: Option<(PathBuf, Arc<AtomicBool>)>,
 }
 
-fn connect(name: &str) -> Result<Connection, String> {
+fn connect(name: &str, root: Option<&Path>) -> Result<Connection, String> {
     let db = if name == ":memory:" {
         Connection::open_in_memory()
     } else {
@@ -46,8 +55,12 @@ fn connect(name: &str) -> Result<Connection, String> {
         {
             return Err("invalid database name".into());
         }
-        let base =
-            PathBuf::from(std::env::var_os("LOUVRE_DATA_DIR").ok_or("data directory missing")?);
+        let base = match root {
+            Some(root) => root.to_owned(),
+            None => {
+                PathBuf::from(std::env::var_os("LOUVRE_DATA_DIR").ok_or("data directory missing")?)
+            }
+        };
         // macOS exposes /private/var as /var. SQLite's NOFOLLOW checks
         // every component, so resolve the host-selected directory only.
         #[cfg(unix)]
@@ -115,13 +128,26 @@ fn bindings(args: Value) -> Result<Vec<Sql>, String> {
 }
 
 impl Store {
+    pub fn embedded(path: PathBuf, cancelled: Arc<AtomicBool>) -> Self {
+        Self {
+            embedded: Some((path, cancelled)),
+            ..Default::default()
+        }
+    }
     pub fn dispatch(&mut self, call: Call) -> Result<Value, String> {
         let (query, statement) = match call {
             Call::Open { name } => {
                 if self.connections.len() >= 16 {
                     return Err("close a database before opening another".into());
                 }
-                let conn = connect(&name)?;
+                let conn = connect(
+                    &name,
+                    self.embedded.as_ref().map(|(path, _)| path.as_path()),
+                )?;
+                if let Some((_, stop)) = &self.embedded {
+                    let stop = stop.clone();
+                    conn.progress_handler(1_000, Some(move || stop.load(Ordering::Relaxed)));
+                }
                 self.next = self.next.checked_add(1).ok_or("database handle overflow")?;
                 self.connections.insert(self.next, conn);
                 return Ok(json!(self.next));

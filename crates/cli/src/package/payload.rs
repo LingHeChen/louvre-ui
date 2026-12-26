@@ -3,14 +3,14 @@
 use super::{Metadata, Result};
 use crate::{Project, fail, project};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
-use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
+use flate2::read::ZlibDecoder;
 use louvre_ui::{Bundle, Module, Runtime};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,
-    io::{Read, Seek, SeekFrom, Write},
+    io::{Read, Seek, SeekFrom},
     path::Path,
 };
 
@@ -20,6 +20,7 @@ const MAX_PACKED: usize = 64 * 1024 * 1024;
 const MAX_RAW: usize = 128 * 1024 * 1024;
 const MAX_IMAGES: usize = 32 * 1024 * 1024;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+mod compression;
 
 type EncodedFiles = BTreeMap<String, String>;
 type Files = BTreeMap<String, Vec<u8>>;
@@ -47,12 +48,11 @@ pub struct Payload {
     images: EncodedFiles,
 }
 
-fn compile(bundle: &Bundle) -> Result<EncodedFiles> {
-    Ok(bundle
-        .compile_native()?
-        .into_iter()
-        .map(|(path, bytes)| (path, B64.encode(bytes)))
-        .collect())
+fn encode_files(files: &Files) -> EncodedFiles {
+    files
+        .iter()
+        .map(|(path, bytes)| (path.clone(), B64.encode(bytes)))
+        .collect()
 }
 
 fn decode(files: EncodedFiles) -> Result<Files> {
@@ -108,9 +108,48 @@ fn plugin_id(id: &str) -> Result<&str> {
     Ok(id.rsplit_once('.').ok_or("invalid plugin contribution")?.0)
 }
 
+fn restore_shared(images: &mut crate::native::Images) -> Result<()> {
+    use crate::native::Program;
+    let mut budget = MAX_RAW;
+    let mut copies = Vec::new();
+    for (name, image) in images.iter() {
+        match &image.program {
+            Program::Shared(target) => {
+                let Some(Program::External(bytes)) = images.get(target).map(|i| &i.program) else {
+                    return Err("missing or indirect shared worker".into());
+                };
+                budget = budget
+                    .checked_sub(bytes.len())
+                    .ok_or("shared workers too large")?;
+                copies.push((name.clone(), bytes.clone()));
+            }
+            Program::External(bytes) => {
+                budget = budget.checked_sub(bytes.len()).ok_or("workers too large")?;
+            }
+            _ => {}
+        }
+    }
+    for (name, bytes) in copies {
+        images.get_mut(&name).unwrap().program = Program::External(bytes);
+    }
+    Ok(())
+}
+
 impl Payload {
+    #[cfg(test)]
     pub fn build(
         project: &Project,
+        metadata: Metadata,
+        base: &Path,
+        assets: &[String],
+    ) -> Result<Self> {
+        let plan = crate::optimize::Plan::new(project, crate::optimize::Mode::Auto)?;
+        Self::from_plan(project, &plan, metadata, base, assets)
+    }
+
+    pub fn from_plan(
+        project: &Project,
+        plan: &crate::optimize::Plan,
         metadata: Metadata,
         base: &Path,
         assets: &[String],
@@ -127,7 +166,7 @@ impl Payload {
         for module in project.plugins.modules() {
             let plugin = plugin_id(module.id())?;
             if !plugins.contains_key(plugin) {
-                plugins.insert(plugin.to_owned(), compile(module.bundle())?);
+                plugins.insert(plugin.to_owned(), encode_files(&plan.plugins[plugin].code));
             }
             modules.push(Contribution {
                 id: module.id().to_owned(),
@@ -136,20 +175,36 @@ impl Payload {
                 grants: module.grants().clone(),
             });
         }
+        let linked = plan.linked();
         Ok(Self {
             cli: VERSION.into(),
             metadata,
             settings,
             entry: project.app.entry().to_owned(),
-            app: compile(&project.app)?,
-            imports: project.app.imports().clone(),
-            native: project
-                .installed
+            app: encode_files(&plan.app.code),
+            imports: plan.app.bundle.imports().clone(),
+            native: plan
                 .native
                 .iter()
-                .map(|(name, image)| Ok((name.clone(), image.deploy()?)))
-                .collect::<Result<_>>()?,
-            licenses: project.installed.licenses.clone(),
+                .map(|(name, image)| {
+                    let mut target =
+                        image.deploy(linked.get(name.as_str()).copied(), plan.shared.get(name));
+                    if plan.in_process.contains(name) {
+                        target.program = crate::native::Program::InProcess(name.clone());
+                    }
+                    (name.clone(), target)
+                })
+                .collect(),
+            licenses: project
+                .installed
+                .licenses
+                .iter()
+                .filter(|(id, _)| {
+                    id.split_once(' ')
+                        .is_some_and(|(pkg, _)| plan.packages.contains(pkg))
+                })
+                .map(|(name, license)| (name.clone(), license.clone()))
+                .collect(),
             plugins,
             modules,
             images: images(base, assets)?,
@@ -166,6 +221,7 @@ impl Payload {
         if self.cli != VERSION || self.modules.len() > Module::MAX_MODULES {
             return Err("incompatible Louvre UI runtime or module count".into());
         }
+        restore_shared(&mut self.native)?;
         super::runners::validate(&self.native)?;
         let root = Bundle::from_trusted_bytecode(self.entry, decode(self.app)?)?
             .with_imports(self.imports)?;
@@ -204,14 +260,70 @@ impl Payload {
         Ok((runtime, decode(self.images)?))
     }
 
-    pub fn encode(&self) -> Result<Vec<u8>> {
-        let raw = serde_json::to_vec(self)?;
+    // The development CLI uses the original approved workers. The actual
+    // linked executable is checked separately in its staging directory.
+    pub(super) fn preview(mut self, plan: &crate::optimize::Plan) -> Result<(Runtime, Files)> {
+        for (name, image) in &mut self.native {
+            let installed = plan.native.get(name).ok_or("unknown native worker")?;
+            image.approval = installed.approval.clone();
+            if matches!(
+                image.program,
+                crate::native::Program::Linked(_) | crate::native::Program::InProcess(_)
+            ) {
+                *image = installed.clone();
+            }
+        }
+        self.into_app()
+    }
+
+    pub(super) fn breakdown(
+        mut self,
+        cache: &crate::optimize::BuildCache,
+    ) -> Result<serde_json::Value> {
+        // Only built-ins have a compact deployment form. Include every
+        // serialized field and the actual worker images in the identity.
+        let compact = cfg!(louvre_runners)
+            && self
+                .native
+                .values()
+                .any(|image| matches!(image.program, crate::native::Program::Bundled(_)));
+        let identity = compact.then(|| serde_json::to_vec(&self)).transpose()?;
+        let mut measure = || self.encoded(cache).map(|(bytes, raw)| (bytes.len(), raw));
+        let (packed, raw) = match identity {
+            Some(input) => cache.measurement(&input, measure)?,
+            None => measure()?,
+        };
+        let image_sizes = self
+            .images
+            .iter()
+            .map(|(key, bytes)| Ok((key, B64.decode(bytes)?.len())))
+            .collect::<Result<BTreeMap<_, _>>>()?;
+        Ok(serde_json::json!({
+            "payload_bytes": packed,
+            "payload_raw_bytes": raw,
+            "image_bytes": image_sizes.values().sum::<usize>(),
+            "images": image_sizes,
+            "license_bytes": self.licenses.values().map(String::len).sum::<usize>(),
+        }))
+    }
+
+    #[cfg(test)]
+    pub fn encode(&mut self) -> Result<Vec<u8>> {
+        Ok(self.encoded(&Default::default())?.0)
+    }
+
+    pub(super) fn encoded(
+        &mut self,
+        cache: &crate::optimize::BuildCache,
+    ) -> Result<(Vec<u8>, usize)> {
+        for image in self.native.values_mut() {
+            image.materialize(cache)?;
+        }
+        let raw = serde_json::to_string(self)?;
         if raw.len() > MAX_RAW {
             return Err("application exceeds the 128 MiB uncompressed size limit".into());
         }
-        let mut writer = ZlibEncoder::new(Vec::new(), Compression::default());
-        writer.write_all(&raw)?;
-        let mut bytes = writer.finish()?;
+        let mut bytes = compression::encode(&raw, cache)?;
         let len = bytes.len();
         if len > MAX_PACKED {
             return Err("application exceeds the 64 MiB compressed size limit".into());
@@ -220,7 +332,7 @@ impl Payload {
         bytes.extend_from_slice(&sum);
         bytes.extend_from_slice(&(len as u64).to_le_bytes());
         bytes.extend_from_slice(MAGIC);
-        Ok(bytes)
+        Ok((bytes, raw.len()))
     }
 
     /// A footer allows a platform runner and its data to share one file.
@@ -254,5 +366,47 @@ impl Payload {
             return Err("invalid application size".into());
         }
         Ok(Some(serde_json::from_slice(&raw)?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native::{Image, Images, Program};
+    fn image(program: Program, grant: &str) -> Image {
+        Image {
+            program,
+            methods: BTreeSet::from([grant.to_string()]),
+            approval: None,
+        }
+    }
+
+    #[test]
+    fn shared_worker_references_are_one_hop_and_preserve_separate_grants() -> Result<()> {
+        let mut images = Images::from([
+            (
+                "reader".into(),
+                image(Program::External("AQ==".into()), "read"),
+            ),
+            (
+                "writer".into(),
+                image(Program::Shared("reader".into()), "write"),
+            ),
+        ]);
+        restore_shared(&mut images)?;
+        assert_eq!(images["reader"].program, images["writer"].program);
+        assert_ne!(images["reader"].methods, images["writer"].methods);
+        for dest in ["writer", "missing", "reader"] {
+            images.insert(
+                "writer".into(),
+                image(Program::Shared(dest.into()), "write"),
+            );
+            images.insert(
+                "reader".into(),
+                image(Program::Shared("writer".into()), "read"),
+            );
+            assert!(restore_shared(&mut images).is_err());
+        }
+        Ok(())
     }
 }

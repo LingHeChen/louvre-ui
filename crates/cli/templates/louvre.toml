@@ -10,9 +10,9 @@ version = "0.1.0"
 panel = "panels"
 footer = "footer"
 
-# Run explicitly with louvre-ui run <name>.
+# Run explicitly with louvre run <name>.
 [scripts]
-start = "louvre-ui run ."
-dev = "louvre-ui dev ."
-check = "louvre-ui check ."
-build = "louvre-ui build ."
+start = "louvre run ."
+dev = "louvre dev ."
+check = "louvre check ."
+build = "louvre build ."

@@ -6,10 +6,10 @@ version = "0.1.0"
 identifier = "org.louvre-ui.network"
 
 [scripts]
-start = "louvre-ui run ."
-dev = "louvre-ui dev ."
-check = "louvre-ui check . --types"
-build = "louvre-ui build ."
+start = "louvre run ."
+dev = "louvre dev ."
+check = "louvre check . --types"
+build = "louvre build ."
 
 [env]
 public = ["API_URL"]

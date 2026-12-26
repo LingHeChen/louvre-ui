@@ -41,20 +41,28 @@ fn url_op(data: Value) -> Result<Value> {
     }
 }
 pub fn install(host: &mut Host) -> Result<()> {
-    host.register("std.url", |input| url_op(input).map_err(error))?;
-    host.register("std.uuid", |_: ()| Ok(uuid::Uuid::new_v4().to_string()))?;
-    host.register_bytes("std.base64.encode", |data| {
-        Ok(STANDARD.encode(data).into_bytes())
-    })?;
-    host.register_bytes("std.base64.decode", |data| {
-        STANDARD.decode(data).map_err(error)
-    })?;
-    host.register("std.toml.parse", |s: String| {
-        let value: toml::Value = toml::from_str(&s).map_err(error)?;
-        serde_json::to_value(value).map_err(error)
-    })?;
-    host.register("std.toml.stringify", |v: Value| {
-        toml::to_string_pretty(&v).map_err(error)
-    })?;
+    if cfg!(louvre_cap = "url") {
+        host.register("std.url", |input| url_op(input).map_err(error))?;
+    }
+    if cfg!(louvre_cap = "uuid") {
+        host.register("std.uuid", |_: ()| Ok(uuid::Uuid::new_v4().to_string()))?;
+    }
+    if cfg!(louvre_cap = "base64") {
+        host.register_bytes("std.base64.encode", |data| {
+            Ok(STANDARD.encode(data).into_bytes())
+        })?;
+        host.register_bytes("std.base64.decode", |data| {
+            STANDARD.decode(data).map_err(error)
+        })?;
+    }
+    if cfg!(louvre_cap = "toml") {
+        host.register("std.toml.parse", |s: String| {
+            let value: toml::Value = toml::from_str(&s).map_err(error)?;
+            serde_json::to_value(value).map_err(error)
+        })?;
+        host.register("std.toml.stringify", |v: Value| {
+            toml::to_string_pretty(&v).map_err(error)
+        })?;
+    }
     Ok(())
 }

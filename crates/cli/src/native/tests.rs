@@ -1,4 +1,10 @@
+use super::transport::spawn_worker;
 use super::*;
+#[cfg(any(louvre_workers, target_os = "linux"))]
+use std::fs;
+#[cfg(target_os = "linux")]
+use std::process::Command;
+use std::time::Instant;
 
 #[cfg(louvre_workers)]
 fn workers() -> Images {
@@ -123,6 +129,8 @@ fn staging_keeps_old_clients_on_error_and_releases_removed_workers() {
             .as_ref()
             .unwrap()
             .child
+            .as_ref()
+            .unwrap()
             .id()
     };
     let current = id();
@@ -297,4 +305,172 @@ fn linux_starts_an_executable_after_the_writer_closes() {
         attempts >= 2,
         "Linux must refuse the first exec while the file is writable"
     );
+}
+
+#[cfg(louvre_workers)]
+#[test]
+fn batch_orders_results_and_rejects_invalid_methods_before_sending() {
+    let rt=runtime(&Pool::default(),r#"
+        local host = require('host')
+        local db=require('./sqlite').open()
+        local handle=host.call("native.call",{package="sqlite",method="open",params={name=":memory:"}})
+        local function op(method,sql)
+            return {method=method,params={handle=handle,sql=sql}}
+        end
+        local function batch(calls)
+            return host.call("native.batch",{package="sqlite",calls=calls})
+        end
+        local res=batch({
+            op("execute","CREATE TABLE t(x INT)"),
+            op("execute","INSERT INTO t VALUES (10)"),
+            op("query","SELECT * FROM missing"),
+            op("query","SELECT x FROM t"),
+        })
+        assert(res[2].ok==1 and res[3].error and res[4].ok[1].x==10)
+        assert(not pcall(batch,{op("execute","DELETE FROM t"),op("bad","SELECT 1")}))
+        assert(batch({op("query","SELECT x FROM t")})[1].ok[1].x==10)
+        assert(db:close())
+        return require("ui").Text{"ok"}"#).unwrap();
+    rt.unmount().unwrap();
+}
+
+#[cfg(louvre_workers)]
+#[test]
+fn prewarm_and_async_batch_share_a_client_with_sync_calls() {
+    let pool = Pool::default();
+    let mut app = runtime(
+        &pool,
+        r#"
+        local ui=require('ui')
+        local task=require('task')
+        local value=ui.state("wait")
+        return ui.component{key="warm",onMount=function()
+            async(function()
+                assert(await(task.run("native.prewarm",{package="regex"})))
+                local results=await(task.run("native.batchAsync",{package="regex",calls={
+                    {method="is_match",params={pattern="^L",text="Louvre"}},
+                    {method="find",params={pattern="[0-9]+",text="test42"}},
+                }}))
+                assert(results[1].ok)
+                value:set(results[2].ok)
+            end)
+        end,render=function()return ui.Text{id="out",text=value} end}"#,
+    )
+    .unwrap();
+    let start = Instant::now();
+    while app.frame().find("out").unwrap().text != "42" && start.elapsed() < Duration::from_secs(8)
+    {
+        std::thread::sleep(Duration::from_millis(4));
+        app.poll().unwrap();
+    }
+    assert_eq!(app.frame().find("out").unwrap().text, "42");
+    assert!(
+        pool.client("sqlite")
+            .unwrap()
+            .worker
+            .lock()
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        pool.invoke(
+            Invocation {
+                package: "regex".into(),
+                method: "find".into(),
+                params: serde_json::json!({"pattern":"a","text":"abc"})
+            },
+            None
+        )
+        .unwrap(),
+        "a"
+    );
+    app.unmount().unwrap();
+}
+
+#[cfg(louvre_workers)]
+#[test]
+fn batch_handles_backpressure_and_bounds_total_bytes_and_count() {
+    let pool = Pool::default();
+    pool.stage(&workers(), || Ok::<_, ()>(())).unwrap();
+    let client = pool.client("regex").unwrap();
+    let call = |n| Call {
+        method: "find".into(),
+        params: serde_json::json!({"pattern":"a+","text":"a".repeat(n)}),
+    };
+    for n in [0, 65] {
+        assert!(
+            client
+                .batch((0..n).map(|_| call(1)).collect(), None)
+                .is_err()
+        );
+        assert!(client.worker.lock().unwrap().is_none());
+    }
+    assert!(
+        client
+            .batch(vec![call(700000), call(700000)], None)
+            .is_err()
+    );
+    let out = client
+        .batch(vec![call(200000), call(200000), call(200000)], None)
+        .unwrap();
+    assert_eq!(out.len(), 3);
+    for result in out {
+        assert!(matches!(result,Outcome::Ok(Value::String(s)) if s.len()==200000));
+    }
+}
+
+#[cfg(all(louvre_workers, feature = "inline-sqlite", feature = "inline-regex"))]
+#[test]
+fn explicit_builtins_run_in_process_with_independent_storage_and_the_same_limits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut images = workers();
+    for (name, img) in &mut images {
+        img.program = Program::InProcess(name.to_owned());
+    }
+    for (dir, expected) in [("one", 0), ("two", 0), ("one", 1)] {
+        let pool = Pool {
+            data: Some(tmp.path().join(dir)),
+            ..Default::default()
+        };
+        pool.stage(&images, || Ok::<_, ()>(())).unwrap();
+        let sqlite = pool.client("sqlite").unwrap();
+        let regex = pool.client("regex").unwrap();
+        let run = |method: &str, params| {
+            sqlite
+                .call(
+                    Invocation {
+                        package: "sqlite".into(),
+                        method: method.into(),
+                        params,
+                    },
+                    None,
+                )
+                .unwrap()
+        };
+        let handle = run("open", serde_json::json!({"name":"data.db"}));
+        let sql = |method, sql| run(method, serde_json::json!({"handle":handle,"sql":sql}));
+        sql("execute", "CREATE TABLE IF NOT EXISTS t(n INT)");
+        assert_eq!(
+            sql("query", "SELECT COUNT(*) AS n FROM t")[0]["n"],
+            expected
+        );
+        sql("execute", "INSERT INTO t VALUES (1)");
+        run("close", serde_json::json!({"handle":handle}));
+        assert_eq!(
+            regex
+                .call(
+                    Invocation {
+                        package: "regex".into(),
+                        method: "find".into(),
+                        params: serde_json::json!({"pattern":"[0-9]+","text":"foo123"})
+                    },
+                    None
+                )
+                .unwrap(),
+            "123"
+        );
+        for c in [sqlite, regex] {
+            assert!(c.worker.lock().unwrap().as_ref().unwrap().child.is_none());
+        }
+    }
 }

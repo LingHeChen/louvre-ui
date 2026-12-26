@@ -1,20 +1,19 @@
 //! A lazy, per-application native worker pool. Child executables never run
 //! during installation. No shell, search path, or project-selected arguments.
+mod executable;
 use crate::{Result, deps};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use flate2::read::ZlibDecoder;
-use louvre_native::{Outcome, PROTOCOL, Request, Response};
+use louvre_native::Outcome;
 use louvre_ui::{Cancellation, Error, Host};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
-    io::{BufReader, Read, Write},
+    io::Read,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
-    sync::{Arc, Mutex, RwLock, mpsc},
-    time::{Duration, Instant},
+    sync::{Arc, Mutex, RwLock},
+    time::Duration,
 };
 
 const MAX_BINARY: usize = 16 * 1024 * 1024;
@@ -46,6 +45,12 @@ pub(crate) fn approved(file: &Path) -> bool {
 pub enum Program {
     Bundled(String),
     Service(String),
+    /// One linked executable, separate worker process and protocol per package.
+    Linked(String),
+    /// Explicitly requested, built into a custom runner. No external ABI.
+    InProcess(String),
+    /// A one-hop payload reference. Resolved before a pool sees the image.
+    Shared(String),
     External(String),
 }
 
@@ -64,16 +69,54 @@ impl Image {
     fn allowed(&self) -> bool {
         self.approval.as_deref().is_none_or(approved)
     }
-    /// Standalone templates omit all worker binaries. Include only the
-    /// workers selected by the resolved manifest and its lockfile.
+    /// Select the deployment form without reading any built-in executable.
     #[cfg(feature = "desktop")]
-    pub(crate) fn deploy(&self) -> Result<Self> {
+    pub(crate) fn deploy(&self, linked: Option<&str>, shared: Option<&String>) -> Self {
         let mut image = self.clone();
-        if cfg!(louvre_runners) && matches!(self.program, Program::Bundled(_)) {
-            image.program = Program::External(B64.encode(self.binary()?));
+        if let Some(target) = shared {
+            image.program = Program::Shared(target.clone());
+        } else if let Some(name) = linked {
+            image.program = Program::Linked(name.to_owned());
         }
         image.approval = None;
-        Ok(image)
+        image
+    }
+    /// Standalone templates omit workers. Expand only while writing real
+    /// payload bytes, not when returning a cached measurement.
+    #[cfg(feature = "desktop")]
+    pub(crate) fn materialize(&mut self, cache: &crate::optimize::BuildCache) -> Result<()> {
+        if cfg!(louvre_runners)
+            && let Program::Bundled(name) = &self.program
+        {
+            self.program = Program::External(cache.worker(deps::bundled::worker(name)?, || {
+                Ok(B64.encode(self.binary()?))
+            })?);
+        }
+        Ok(())
+    }
+    pub(crate) fn worker_bytes(&self) -> Result<usize> {
+        if let Program::Bundled(name) = &self.program {
+            // Even a dropped package is counted in the "before" column.
+            // Counting it must not decompress an executable.
+            let bytes: usize = match name.as_str() {
+                "regex" => env!("LOUVRE_REGEX_BYTES"),
+                "sqlite" => env!("LOUVRE_SQLITE_BYTES"),
+                _ => return Err(format!("unknown bundled worker {name}").into()),
+            }
+            .parse()?;
+            if !(1..=MAX_BINARY).contains(&bytes) {
+                return Err("invalid built-in worker size".into());
+            }
+            return Ok(bytes);
+        }
+        if matches!(
+            self.program,
+            Program::Service(_) | Program::Linked(_) | Program::InProcess(_)
+        ) {
+            Ok(0)
+        } else {
+            Ok(self.binary()?.len())
+        }
     }
     fn binary(&self) -> Result<Vec<u8>> {
         let bytes = match &self.program {
@@ -84,6 +127,10 @@ impl Image {
                     .take(MAX_BINARY as u64 + 1)
                     .read_to_end(&mut bytes)?;
                 bytes
+            }
+            Program::Shared(_) => return Err("unresolved shared worker".into()),
+            Program::Linked(_) | Program::InProcess(_) => {
+                return Err("linked worker has no standalone binary".into());
             }
             Program::Service(_) => {
                 return Err("this service uses its installed Luau interface".into());
@@ -106,140 +153,34 @@ struct Invocation {
     params: Value,
 }
 
-struct Worker {
-    child: Child,
-    _private: tempfile::TempDir,
-    send: mpsc::Sender<Vec<u8>>,
-    recv: mpsc::Receiver<std::result::Result<Response, String>>,
-    next: u64,
+mod transport;
+use transport::Worker;
+
+#[cfg(feature = "desktop")]
+pub(crate) fn inline_available(name: &str) -> bool {
+    (name == "sqlite" && cfg!(feature = "inline-sqlite"))
+        || (name == "regex" && cfg!(feature = "inline-regex"))
 }
 
-/// A concurrent fork can briefly inherit a writable descriptor for a
-/// freshly extracted executable, even when close-on-exec is set. Retry
-/// ETXTBSY only: a failed spawn has not delivered a request to any worker.
-fn spawn_worker<T>(mut spawn: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
-    let mut delay = 2;
-    loop {
-        match spawn() {
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && delay <= 256 => {
-                std::thread::sleep(Duration::from_millis(delay));
-                delay *= 2;
-            }
-            result => return result,
-        }
-    }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Warm {
+    package: String,
 }
 
-impl Worker {
-    fn start(image: &Image, persistent: Option<&PathBuf>) -> Result<Self> {
-        let private = tempfile::Builder::new().prefix("louvre-rpc-").tempdir()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(private.path(), fs::Permissions::from_mode(0o700))?;
-        }
-        let file = private.path().join(if cfg!(windows) {
-            "worker.exe"
-        } else {
-            "worker"
-        });
-        fs::write(&file, image.binary()?)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&file, fs::Permissions::from_mode(0o700))?;
-        }
-        let data = persistent
-            .cloned()
-            .unwrap_or_else(|| private.path().join("data"));
-        fs::create_dir_all(&data)?;
-        crate::project::directory(&data)?;
-        let mut cmd = Command::new(file);
-        cmd.current_dir(private.path())
-            .env_clear()
-            .env("LOUVRE_DATA_DIR", data)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        for key in ["SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG"] {
-            if let Some(value) = std::env::var_os(key) {
-                cmd.env(key, value);
-            }
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
-        }
-        let mut child = spawn_worker(|| cmd.spawn())?;
-        let mut stdin = child.stdin.take().expect("piped worker input");
-        let mut stdout = BufReader::new(child.stdout.take().expect("piped worker output"));
-        let (send, inbox) = mpsc::channel::<Vec<u8>>();
-        let (reply, recv) = mpsc::sync_channel(1);
-        let worker = Self {
-            child,
-            _private: private,
-            send,
-            recv,
-            next: 0,
-        };
-        // Both write and read may block. Apply one deadline to the entire exchange.
-        std::thread::Builder::new()
-            .name("louvre-rpc".into())
-            .spawn(move || {
-                while let Ok(bytes) = inbox.recv() {
-                    let result = (|| -> Result<Response> {
-                        stdin.write_all(&bytes)?;
-                        stdin.flush()?;
-                        let data = louvre_native::read_frame(&mut stdout)?
-                            .ok_or("native process closed its pipe")?;
-                        Ok(serde_json::from_slice(&data)?)
-                    })()
-                    .map_err(|e| e.to_string());
-                    let failed = result.is_err();
-                    if reply.send(result).is_err() || failed {
-                        break;
-                    }
-                }
-            })?;
-        Ok(worker)
-    }
-    fn rpc(&mut self, call: Invocation, token: Option<&Cancellation>) -> Result<Outcome> {
-        self.next += 1;
-        let bytes = louvre_native::frame(&Request {
-            protocol: PROTOCOL,
-            id: self.next,
-            method: call.method,
-            params: call.params,
-        })?;
-        self.send.send(bytes).map_err(|_| "worker is unavailable")?;
-        let start = Instant::now();
-        loop {
-            if token.is_some_and(Cancellation::is_cancelled) {
-                return Err("native task cancelled".into());
-            }
-            if start.elapsed() >= TIMEOUT {
-                return Err("native request timed out".into());
-            }
-            match self.recv.recv_timeout(Duration::from_millis(25)) {
-                Ok(response) => {
-                    let response = response?;
-                    if response.protocol != PROTOCOL || response.id != self.next {
-                        return Err("native protocol or id mismatch".into());
-                    }
-                    return Ok(response.outcome);
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(_) => return Err("native worker disconnected".into()),
-            }
-        }
-    }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Batch {
+    package: String,
+    calls: Vec<Call>,
 }
-impl Drop for Worker {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Call {
+    method: String,
+    #[serde(default)]
+    params: Value,
 }
 
 struct Client {
@@ -248,10 +189,10 @@ struct Client {
     data: Option<PathBuf>,
 }
 impl Client {
-    fn call(&self, call: Invocation, token: Option<&Cancellation>) -> Result<Value> {
-        if !self.image.methods.contains(&call.method) {
-            return Err(format!("method {:?} is not declared", call.method).into());
-        }
+    fn start(
+        &self,
+        token: Option<&Cancellation>,
+    ) -> Result<std::sync::MutexGuard<'_, Option<Worker>>> {
         let mut slot = self
             .worker
             .lock()
@@ -266,13 +207,47 @@ impl Client {
         if slot.is_none() {
             *slot = Some(Worker::start(&self.image, self.data.as_ref())?);
         }
-        match slot.as_mut().expect("started").rpc(call, token) {
-            Ok(Outcome::Ok(value)) => Ok(value),
-            Ok(Outcome::Error(error)) => Err(error.into()),
+        Ok(slot)
+    }
+    fn batch(&self, calls: Vec<Call>, token: Option<&Cancellation>) -> Result<Vec<Outcome>> {
+        if !(1..=64).contains(&calls.len()) {
+            return Err("native batch requires 1..64 calls".into());
+        }
+        for call in &calls {
+            if !self.image.methods.contains(&call.method) {
+                return Err(format!("method {:?} is not declared", call.method).into());
+            }
+        }
+        let mut slot = self.start(token)?;
+        let worker = slot.as_mut().expect("started");
+        let count = calls.len();
+        let bytes = worker.encode(calls)?;
+        if token.is_some_and(Cancellation::is_cancelled) {
+            return Err("native task cancelled".into());
+        }
+        if !self.image.allowed() {
+            *slot = None;
+            return Err("native approval was revoked".into());
+        }
+        match worker.exchange(bytes, count, token) {
+            Ok(replies) => Ok(replies),
             Err(error) => {
                 *slot = None;
                 Err(error)
             }
+        }
+    }
+    fn call(&self, call: Invocation, token: Option<&Cancellation>) -> Result<Value> {
+        let mut out = self.batch(
+            vec![Call {
+                method: call.method,
+                params: call.params,
+            }],
+            token,
+        )?;
+        match out.pop().expect("one response") {
+            Outcome::Ok(value) => Ok(value),
+            Outcome::Error(error) => Err(error.into()),
         }
     }
 }
@@ -362,20 +337,32 @@ impl Pool {
         result
     }
 
+    fn client(&self, name: &str) -> louvre_ui::Result<Arc<Client>> {
+        self.clients
+            .read()
+            .expect("client registry")
+            .get(name)
+            .filter(|c| !matches!(c.image.program, Program::Service(_)))
+            .cloned()
+            .ok_or_else(|| Error::new(format!("no installed native capability for {name}")))
+    }
+    fn batch(
+        &self,
+        request: Batch,
+        token: Option<&Cancellation>,
+    ) -> louvre_ui::Result<Vec<Outcome>> {
+        self.client(&request.package)?
+            .batch(request.calls, token)
+            .map_err(|e| Error::new(format!("native batch {}: {e}", request.package)))
+    }
+
     fn invoke(
         &self,
         request: Invocation,
         token: Option<&Cancellation>,
     ) -> louvre_ui::Result<Value> {
         let op = format!("{}.{}", request.package, request.method);
-        let client = self
-            .clients
-            .read()
-            .expect("client registry")
-            .get(&request.package)
-            .cloned()
-            .ok_or_else(|| Error::new(format!("no installed native capability for {op}")))?;
-        client
+        self.client(&request.package)?
             .call(request, token)
             .map_err(|e| Error::new(format!("native {op}: {e}")))
     }
@@ -387,6 +374,22 @@ impl Pool {
         let background = self.clone();
         host.register_task("native.task", move |input: Invocation, token| {
             background.invoke(input, Some(&token))
+        })?;
+        let batch = self.clone();
+        host.register("native.batch", move |input: Batch| batch.batch(input, None))?;
+        let background = self.clone();
+        host.register_task("native.batchAsync", move |input: Batch, token| {
+            background.batch(input, Some(&token))
+        })?;
+        let prewarm = self.clone();
+        host.register_task("native.prewarm", move |input: Warm, token| {
+            let client = prewarm.client(&input.package)?;
+            drop(
+                client
+                    .start(Some(&token))
+                    .map_err(|e| Error::new(e.to_string()))?,
+            );
+            Ok(true)
         })?;
         Ok(host)
     }

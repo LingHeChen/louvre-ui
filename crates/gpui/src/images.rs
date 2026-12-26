@@ -1,6 +1,6 @@
 //! Resolve relative images against the app, independent of the shell's cwd.
 use super::{Desktop, Error, HashMap, PathBuf, Result};
-use gpui::{Image, ImageFormat, ImageSource};
+use gpui::{Image, ImageFormat};
 use std::{path::Path, sync::Arc};
 
 #[derive(Default, Clone)]
@@ -9,8 +9,9 @@ pub(super) struct Images {
     data: HashMap<String, Arc<Image>>,
 }
 
+#[cfg(louvre_cap = "image")]
 impl Images {
-    pub fn source(&self, name: &str) -> ImageSource {
+    pub fn source(&self, name: &str) -> gpui::ImageSource {
         match self.data.get(name.strip_prefix("./").unwrap_or(name)) {
             Some(value) => value.clone().into(),
             None => self.base.join(name).into(),

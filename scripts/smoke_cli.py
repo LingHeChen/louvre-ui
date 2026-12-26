@@ -34,6 +34,28 @@ def call(argv, cwd, env, success=True):
     return output
 
 
+def build_application(binary, project, output, env, compiler_home=None):
+    # Only the optional specialized build can see Rust. All run/check steps
+    # continue to use the isolated deployment environment.
+    args = [binary, "build", project, "-o", output]
+    if compiler_home is None:
+        call(args, project, env)
+        return
+    build_env = dict(os.environ, LOUVRE_HOME=str(compiler_home.resolve()))
+    subprocess.run([*args, "--optimize=size"], cwd=project, env=build_env, check=True, timeout=3600)
+
+
+def copy_cli(binary, folder):
+    # A modern louvre-ui is only a launcher. Bring the full executable into
+    # isolation, while still accepting standalone louvre-ui releases.
+    suffix = ".exe" if WIN else ""
+    if binary.name == "louvre-ui" + suffix:
+        primary = binary.with_name("louvre" + suffix)
+        if primary.is_file():
+            binary = primary
+    return Path(shutil.copy2(binary, folder / binary.name))
+
+
 def isolated(home):
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith(("CARGO", "RUST", "LUAU_", "LOUVRE_", "GH_", "GITHUB_"))}
@@ -45,7 +67,8 @@ def isolated(home):
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
     env["CARGO_HOME"] = str(home / "no-cargo")
     env["RUSTUP_HOME"] = str(home / "no-rustup")
-    for command in ("cargo", "rustc", "louvre-ui"):
+    env["LOUVRE_HOME"] = str(home / "profile")
+    for command in ("cargo", "rustc", "louvre", "louvre-ui"):
         require(not shutil.which(command, path=env["PATH"]), f"unexpected tool on isolated PATH: {command}")
     return env
 
@@ -149,8 +172,7 @@ def verify(binary, desktop, dmg):
         home = base / "测试 with spaces"
         home.mkdir()
         env = isolated(home)
-        cli = home / binary.name
-        shutil.copy2(binary, cli)
+        cli = copy_cli(binary, home)
         probe = base / "visible"
         if MAC and desktop:
             subprocess.run(["swiftc", ROOT / "scripts/visible.swift", "-o", probe], check=True)
@@ -217,6 +239,7 @@ def verify(binary, desktop, dmg):
             shutil.rmtree(src)
         script.unlink()
         cli.unlink()
+        env["LOUVRE_HOME"] = str(independent / "fresh-profile")
         for out, kind, nodes in apps:
             moved = independent / out.name
             out.rename(moved)

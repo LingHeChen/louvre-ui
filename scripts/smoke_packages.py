@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-from smoke_cli import MAC, WIN, ROOT, SUFFIX, call, isolated, native_runner, require, window
+from smoke_cli import MAC, WIN, ROOT, SUFFIX, call, copy_cli, isolated, native_runner, require, window
 from smoke_modules import verify as verify_modules
 
 CSV = r'''
@@ -48,8 +48,7 @@ def verify(cli, registry, desktop, source, url=None):
         env["LOUVRE_HOME"] = str(home / "profile")
         for key in ("TMPDIR", "TEMP", "TMP"):
             env[key] = str(base)
-        binary = home / cli.name
-        shutil.copy2(cli, binary)
+        binary = copy_cli(cli, home)
         project = home / "orders"
         source = source.resolve()
         shutil.copytree(source, project, ignore=shutil.ignore_patterns(".louvre", "dist"))

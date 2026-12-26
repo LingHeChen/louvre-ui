@@ -15,7 +15,7 @@ case "$name" in
     editor) label=Editor ;;
     tools) label=Tools ;;
     orders) label=Orders ;;
-    workbench) label=Workbench; package=louvre-cli; binary=louvre-ui ;;
+    workbench) label=Workbench; package=louvre-cli; binary=louvre ;;
     *) echo "Expected todo, editor, tools, orders or workbench" >&2; exit 2 ;;
 esac
 if [ "$profile" = release ]; then

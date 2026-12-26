@@ -28,6 +28,7 @@ pub(super) fn animation_value(node: &Node, clocks: &HashMap<String, Clock>) -> f
     })
 }
 
+#[cfg(louvre_cap = "canvas")]
 fn angle(node: &Node, clocks: &HashMap<String, Clock>) -> f32 {
     if node
         .animation
@@ -40,6 +41,7 @@ fn angle(node: &Node, clocks: &HashMap<String, Clock>) -> f32 {
     }
 }
 
+#[cfg(louvre_cap = "canvas")]
 pub(super) fn paint(
     node: &Node,
     origin: gpui::Point<gpui::Pixels>,

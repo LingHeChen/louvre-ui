@@ -2,6 +2,10 @@
 
 ## 下载与启动
 
+**开发版** 使用 `louvre`，同时提供兼容入口 `louvre-ui`。Windows 对应 `louvre.exe` 和 `louvre-ui.exe`。发行包中两个程序放在同一目录即可，兼容入口会调用旁边的主程序。已有 `louvre-ui install` 和 `[scripts]` 继续有效。可用 `louvre help sync` 检查是否支持新版命令。
+
+**下表是已发布的 v0.4.0**。该版本请使用包内示例、`louvre-ui` 和 `install`。新版锁文件、GitHub 直装、`analyze` 和 `--optimize` 需要开发版。新版构建方法见[开发手册](DEVELOPMENT.md#可选的源码安装)。
+
 从 [GitHub Releases](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) 下载压缩包和 `SHA256SUMS`。选择运行 CLI 的操作系统与 CPU 架构。核对压缩包的 SHA-256 后完整解压。安装或使用桌面 CLI 无需 Rust、Node.js、Python 或系统 Luau。源码构建、自动化验收脚本和可选类型分析各有独立的工具要求。
 
 | 系统 | 下载包 | 在解压目录里运行 |
@@ -15,15 +19,15 @@ macOS 可用 `shasum -a 256 文件名`，Linux 可用 `sha256sum 文件名`，Po
 
 运行窗口需要桌面图形环境。macOS 使用 Metal，Windows 使用 Direct3D 11。Linux x64 构建于 Ubuntu 24.04，需要兼容的 glibc、字体、Vulkan 驱动及 X11 或 Wayland 桌面。Ubuntu 上可以用 `ldd ./louvre-ui` 检查尚缺的动态库。无窗口的 `check`、`inspect` 和 `build` 不要求正在运行的图形会话。
 
-以下示例假定 CLI 所在目录已在 PATH 中。也可以直接使用可执行文件的绝对路径。自定义命令中的 `louvre-ui` 会优先从当前 CLI 所在目录查找。
+以下示例假定新版 CLI 所在目录已在 PATH 中。也可以直接使用可执行文件的绝对路径。
 
 ## 查询标准库
 
 ```sh
-louvre-ui help stdlib
-louvre-ui help env
-louvre-ui help http
-louvre-ui help async
+louvre help stdlib
+louvre help env
+louvre help http
+louvre help async
 ```
 
 `help stdlib` 离线列出可直接导入的模块和按需安装的包。指定名称可以查看导入方式、安装命令、权限示例和接口。完整用法见[标准库与权限](STANDARD-LIBRARY.md)。
@@ -31,23 +35,23 @@ louvre-ui help async
 ## 单文件与项目
 
 ```sh
-louvre-ui new counter.luau
-louvre-ui check counter.luau
-louvre-ui inspect counter.luau --json
-louvre-ui dev counter.luau
-louvre-ui build counter.luau
+louvre new counter.luau
+louvre check counter.luau
+louvre inspect counter.luau --json
+louvre dev counter.luau
+louvre build counter.luau
 ```
 
 单文件只读取指定脚本和内嵌 SDK，不扫描同目录的脚本或项目配置。请返回 Louvre UI 控件或 `ui.app`。可以引用 `@sdk/ui` 和 `@sdk/host`。拆分相对导入模块、安装插件或声明项目命令时使用项目目录。
 
 ```sh
-louvre-ui new notes
+louvre new notes
 cd notes
-louvre-ui run
-louvre-ui dev
-louvre-ui check
-louvre-ui inspect --json
-louvre-ui package
+louvre run
+louvre dev
+louvre check
+louvre inspect --json
+louvre package
 ```
 
 `run` 一次加载并打开应用。`dev` 开启文件监听、错误恢复和原生检查器。关闭窗口后继续下一条命令。`check` 会运行应用的首帧和清理逻辑，`inspect` 还会给出控件、焦点和布局。两者都不需要窗口。`check --types` 可另行调用 `luau-analyze`，参见[开发手册](DEVELOPMENT.md)。
@@ -55,13 +59,34 @@ louvre-ui package
 ## 项目依赖
 
 ```sh
-louvre-ui add json
-louvre-ui add sqlite --native
-louvre-ui list
-louvre-ui install --locked --offline
+louvre add json
+louvre add sqlite --native
+louvre tree
+louvre list
+louvre sync --locked --offline
 ```
 
 `add` 会同时安装并更新 `louvre.toml`、`louvre.lock`。把这两个文件提交到版本库，忽略项目的 `.louvre/`。`run`、`dev`、`check` 和 `build` 只用已验证的本地快照。外部原生包需要显式信任，原生进程可以使用当前用户的系统权限。详见[包管理、外部 CSV 示例和扩展制作](PACKAGES.md)。
+
+手动编辑清单后可运行 `louvre lock`，审查新的依赖和摘要，再执行 `louvre sync --locked`。普通 `louvre sync` 会保留兼容的锁定版本。需要主动刷新时运行 `louvre update json` 或 `louvre update`。给 `sync`、`lock` 加上 `--offline` 可禁止联网。各命令支持 `--help`。
+
+```sh
+louvre lock my-app
+louvre tree my-app --json
+louvre sync my-app --locked
+```
+
+### GitHub 包
+
+开发版提供 `louvre help github`。安装公开仓库的包时，默认下载 Release 的预编译归档。使用 `--source` 可下载指定提交或标签的源码，原生扩展会由本机 Cargo 编译。两种模式可在同一项目中混用。下面安装一个预编译的 Rust 扩展和一个纯 Lua 源码包。
+
+```sh
+louvre add csv --github LingHeChen/louvre-ui@v0.4.0 --native
+louvre add github.com/LingHeChen/louvre-ui/packages/json@v0.4.0 --source
+louvre list
+```
+
+同一个包切换模式时重新执行 `add`。需要审查原生程序和构建脚本，确认可信后再使用 `--native` 或 `sync --locked --allow-native`。访问[GitHub 安装指南](PACKAGES.md#从-github-安装)查看提交锁定、子目录、Cargo 功能选择与打包约定。
 
 ## louvre.toml
 
@@ -79,12 +104,12 @@ panel = "panels"
 footer = "footer"
 
 [scripts]
-dev = "louvre-ui dev ."
-check = "louvre-ui check ."
-prebuild = "louvre-ui check ."
-build = "louvre-ui build ."
+dev = "louvre dev ."
+check = "louvre check ."
+prebuild = "louvre check ."
+build = "louvre build ."
 postbuild = "echo Done"
-tree = ["louvre-ui", "inspect", "."]
+tree = ["louvre", "inspect", "."]
 ```
 
 - `entry` 默认使用 `src/main.luau`。源码位于 `src/`，可以用 `require("./counter")` 引入同一个源码包中的模块。主程序与其全部依赖合计上限为 256 个源文件、4 MiB。项目会检查 `src/` 下全部 Luau 源文件。
@@ -94,26 +119,26 @@ tree = ["louvre-ui", "inspect", "."]
 - `[env]` 选择环境文件与允许读取的系统变量。`[permissions]` 声明目录、网络、进程和桌面权限。省略时不会加载项目的 `.env` 或允许任意系统访问。单文件可用内置模块，需要包、子窗口入口或额外权限时请创建项目。详见[标准库与权限](STANDARD-LIBRARY.md)。
 - `[extensions]` 将插件声明的扩展点映射到应用中的插槽 ID。[插件清单及授权](PLUGINS.md) 仍分别由 `plugin.json` 和 `plugins.json` 管理。CLI 0.4.0 使用插件 API 0.1.0，兼容已有 `^0.1` 插件。
 
-旧项目没有 `louvre.toml` 时，CLI 读取 `ui.json`。执行 `louvre-ui migrate 路径` 可生成等价 TOML，原文件原样保留。两个文件同时存在时只读 TOML。配置有错会直接报错，避免悄悄切换到另一套配置。迁移命令拒绝覆盖已有文件。
+旧项目没有 `louvre.toml` 时，CLI 读取 `ui.json`。执行 `louvre migrate 路径` 可生成等价 TOML，原文件原样保留。两个文件同时存在时只读 TOML。配置有错会直接报错，避免悄悄切换到另一套配置。迁移命令拒绝覆盖已有文件。
 
 ## 自定义命令
 
 ```sh
-louvre-ui scripts
-louvre-ui run dev
-louvre-ui run tree -- --json
-louvre-ui run build -- --force
-louvre-ui run tree --project examples/workbench -- --json
+louvre scripts
+louvre run dev
+louvre run tree -- --json
+louvre run build -- --force
+louvre run tree --project examples/workbench -- --json
 ```
 
 最后一行在包含 `examples/` 的解压目录中执行。项目命令的工作目录始终是目标项目根目录。
 
-`louvre-ui run build` 按顺序运行已定义的 `prebuild`、`build`、`postbuild`。`--` 后的参数只传给主命令。某一步退出失败后停止并返回该步骤的退出状态。最多嵌套 16 层。`louvre-ui build` 是内置打包命令，直接调用不会触发上述脚本。
+`louvre tree` 是依赖树命令，`louvre run tree` 执行项目定义的同名脚本。`louvre run build` 按顺序运行已定义的 `prebuild`、`build`、`postbuild`。`--` 后的参数只传给主命令。某一步退出失败后停止并返回该步骤的退出状态。最多嵌套 16 层。`louvre build` 是内置打包命令，直接调用不会触发上述脚本。
 
 - 字符串命令在 macOS 和 Linux 上使用 `/bin/sh`，在 Windows 上使用 `cmd.exe`。可以组合多个命令，透传参数追加在整条命令末尾。Windows 的字符串命令会拒绝传入含百分号、双引号和换行的参数。
-- 数组按程序名和参数直接执行，适合跨平台命令、带空格的路径及特殊符号。第一个值为 `louvre-ui` 时调用当前 CLI。
+- 数组按程序名和参数直接执行，适合跨平台命令、带空格的路径及特殊符号。第一个值为 `louvre` 或 `louvre-ui` 时调用当前 CLI。
 - `LOUVRE_UI` 是当前 CLI 路径，`LOUVRE_SCRIPT` 是当前脚本名，`INIT_CWD` 是调用者工作目录。启动脚本不要求单独配置 Node.js。
-- `run` 遇到现有文件、目录或明确的 `.luau` 路径时优先按路径处理。遇到重名，使用 `louvre-ui script 名称` 强制执行指定脚本。
+- `run` 遇到现有文件、目录或明确的 `.luau` 路径时优先按路径处理。遇到重名，使用 `louvre script 名称` 强制执行指定脚本。
 - 命令在当前系统账号下执行，拥有普通本机程序的权限。运行外部项目命令前，检查 `[scripts]` 和相关钩子。普通应用加载与插件 VM 不会自动执行这些命令。CLI 不读取同目录的 `package.json`。
 
 ## 打包与分发
@@ -121,24 +146,40 @@ louvre-ui run tree --project examples/workbench -- --json
 `pack` 制作依赖库的 `.lvpk` 文件。`build` 和 `package` 制作可以独立运行的应用。
 
 ```sh
-louvre-ui build examples/hello.luau
-louvre-ui package examples/workbench --name Writer
-louvre-ui build notes --asset assets/logo.png
+louvre build examples/hello.luau
+louvre package examples/workbench --name Writer
+louvre build notes --asset assets/logo.png
 ```
 
 `build` 和 `package` 使用同一套打包流程。默认在脚本所在目录或项目根目录的 `dist/` 中生成当前平台的应用。`--name` 覆盖配置中的名字。`-o` 或 `--out` 指定相对当前终端目录的完整输出路径。默认不会覆盖旧文件。确认需要重建时加 `--force`。打包失败会保留现有成品。
 
 | 目标平台 | 命令示例 | 产物 |
 | --- | --- | --- |
-| macOS | `louvre-ui build notes -o Notes.app` | 可移动的应用包 |
-| macOS | `louvre-ui package notes --format dmg -o Notes.dmg` | 带 Applications 快捷方式的磁盘映像 |
-| Windows | `louvre-ui package notes --format exe -o Notes.exe` | 独立 GUI 可执行文件 |
-| Linux | `louvre-ui package notes --format bin -o Notes` | 独立 ELF 可执行文件 |
+| macOS | `louvre build notes -o Notes.app` | 可移动的应用包 |
+| macOS | `louvre package notes --format dmg -o Notes.dmg` | 带 Applications 快捷方式的磁盘映像 |
+| Windows | `louvre package notes --format exe -o Notes.exe` | 独立 GUI 可执行文件 |
+| Linux | `louvre package notes --format bin -o Notes` | 独立 ELF 可执行文件 |
 
 请在对应系统上打包，架构跟随所用 CLI。macOS 调用系统 `codesign` 做本地 ad-hoc 签名，制作 DMG 时调用 `hdiutil`。如需 Developer ID、Apple 公证或 Windows Authenticode，请在发行流程中另行配置。
 
-发行 CLI 按项目依赖选择基础、网络、托盘或同时包含网络和托盘的运行时，按需带上 SQLite、正则等扩展程序。选择依据是锁定的依赖，移除未使用的扩展后重新构建可以减小成品。`louvre-ui build` 不需要编译 Rust。
+默认 `louvre build` 使用 `--optimize=auto`，从 `core`、`light`、`files`、`http`、`base`、`network`、`tray` 和 `network+tray` 中选择能覆盖当前依赖的模板。开发者无须安装 Rust。可以保留清单里的开发依赖。遇到无法静态分析的路径，命令会解释哪些代码需要完整打包。
 
-运行时会编译应用、已安装依赖与启用插件的 Luau，嵌入本平台的外部原生程序及许可，保留已解析的模块顺序、入口、插槽和获准的能力。主程序与插件代码按包去重，同一插件的多个入口共享一份代码。自定义命令、编辑器类型文件、停用插件和项目中的其他文件不会整体复制到应用。源码里实际使用的字符串和其他常量可能存在于字节码中，请勿嵌入机密。应用内的数据校验只用于发现损坏。
+```sh
+louvre analyze .                         # 查看依赖来源和裁剪前后大小
+louvre analyze . --optimize=size --json  # 只分析，不执行项目或 Cargo
+louvre build . --optimize=none           # 全量对照
+louvre build . --optimize=size --name SmallApp
+louvre build . --optimize=speed --name FastApp
+louvre cache stats --json
+louvre cache prune --max-mib 512 --dry-run
+```
+
+`auto` 直接使用预编译模板。`louvre analyze --json` 的 `output.template` 会显示具体选择，`linked_workers` 列出已链接的扩展。精简模板将内置扩展编入主程序，仍通过子进程调用。
+
+`size` 和 `speed` 需要 Rust 和平台工具。两者都会按需编译原生控件，默认以独立进程运行兼容的扩展。可信第三方源码扩展可用 `--link-native 包名` 逐个指定，内置 SQLite、正则可显式选择 `--in-process sqlite --in-process regex`。详见[按需打包与包体分析](OPTIMIZATION.md)。
+
+`cache prune` 会清理生成的构建缓存，省略 `--max-mib` 会选择所有可清理项。`--dry-run` 只显示计划。包归档、授权、用户数据和 Cargo 中间文件单独保存。
+
+打包时会编译保留的应用、依赖与插件代码，嵌入需要的原生程序及许可，保留已解析的模块顺序、入口、插槽和获准的能力。主程序与插件代码按包去重，同一插件的多个入口共享一份代码。自定义命令、编辑器类型文件、停用插件和项目中的其他文件不会整体复制到应用。源码里实际使用的字符串和其他常量可能存在于字节码中，请勿嵌入机密。应用内的数据校验只用于发现损坏。
 
 打包后可以单独移动应用，接收者无需安装 CLI 或 Rust。在 macOS 上需要保留完整的 `.app` 目录。输出也支持 `--louvre-check` 以无窗口方式加载首帧、`--louvre-inspect` 导出布局、`--louvre-licenses` 查看随附许可。macOS 可运行 `Notes.app/Contents/MacOS/LouvreRuntime --louvre-check`。

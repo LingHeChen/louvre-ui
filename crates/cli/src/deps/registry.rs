@@ -40,6 +40,10 @@ pub fn filename(file: &str) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn is_local(index: &str) -> bool {
+    !index.contains("://")
+}
+
 fn read(
     root: &Path,
     index: &str,
@@ -50,7 +54,7 @@ fn read(
     if let Some(file) = file {
         filename(file)?
     }
-    if !index.contains("://") {
+    if is_local(index) {
         let index = root.join(index);
         let path = match file {
             None => index,
@@ -78,7 +82,12 @@ fn read(
     } else {
         url
     };
+    https(url.as_str(), limit)
+}
+
+pub(super) fn https(url: &str, limit: usize) -> Result<Vec<u8>> {
     let config = ureq::Agent::config_builder()
+        .user_agent(concat!("louvre/", env!("CARGO_PKG_VERSION")))
         .https_only(true)
         .max_redirects(4)
         .timeout_connect(Some(Duration::from_secs(20)))
@@ -89,7 +98,7 @@ fn read(
     // never certificate, size, validation or checksum failures.
     let fetch = || -> std::result::Result<Vec<u8>, ureq::Error> {
         agent
-            .get(url.as_str())
+            .get(url)
             .call()?
             .body_mut()
             .with_config()
@@ -108,6 +117,17 @@ fn read(
                 retries += 1;
                 std::thread::sleep(Duration::from_millis(300 * retries));
             }
+            Err(ureq::Error::StatusCode(403 | 429))
+                if url.starts_with("https://api.github.com/") =>
+            {
+                return Err(format!("GitHub API denied or rate-limited {url}, retry later or install with an existing lockfile").into());
+            }
+            Err(ureq::Error::StatusCode(404))
+                if url.starts_with("https://api.github.com/repos/")
+                    || url.starts_with("https://codeload.github.com/") =>
+            {
+                return Err(format!("GitHub returned 404 for {url}, check the public repository, release tag or commit").into());
+            }
             Err(error) => return Err(format!("fetch {url}: {error}").into()),
         }
     }
@@ -115,7 +135,11 @@ fn read(
 
 pub fn index(root: &Path, location: &str, offline: bool) -> Result<Vec<(String, Version, Pin)>> {
     let data = read(root, location, None, 1024 * 1024, offline)?;
-    let index: Index = toml::from_str(std::str::from_utf8(&data)?)?;
+    records(location, &data)
+}
+
+pub(super) fn records(location: &str, data: &[u8]) -> Result<Vec<(String, Version, Pin)>> {
+    let index: Index = toml::from_str(std::str::from_utf8(data)?)?;
     if index.format != 1 || index.package.len() > 4096 {
         return Err("invalid registry format or size".into());
     }
@@ -138,6 +162,7 @@ pub fn index(root: &Path, location: &str, offline: bool) -> Result<Vec<(String, 
                 source: Source::Registry(location.into()),
                 native: r.native,
                 artifact: Some(r.file),
+                github: None,
             },
         ));
     }

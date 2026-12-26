@@ -2,6 +2,7 @@
 """Assemble a native CLI download. Ship examples and notices, no project build cache."""
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 import platform
@@ -84,8 +85,12 @@ def main():
     args.add_argument("--registry", type=Path, help="Exercise package installation from the extracted download")
     parsed = args.parse_args()
     binary = parsed.binary.resolve(strict=True)
+    suffix = ".exe" if sys.platform == "win32" else ""
+    if binary.name == "louvre-ui" + suffix:
+        binary = binary.with_name("louvre" + suffix).resolve(strict=True)
+    compatibility = binary.with_name("louvre-ui" + suffix).resolve(strict=True)
     version = subprocess.check_output([binary, "--version"], text=True).strip().split()
-    if len(version) != 2 or version[0] != "louvre-ui":
+    if len(version) != 2 or version[0] != "louvre":
         raise SystemExit("Unrecognized CLI")
     system = {"darwin": "macos", "win32": "windows", "linux": "linux"}[sys.platform]
     arch = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine().lower()]
@@ -94,10 +99,17 @@ def main():
     with tempfile.TemporaryDirectory(prefix="louvre-cli-") as tmp:
         root = Path(tmp) / name
         root.mkdir()
-        shutil.copyfile(binary, root / binary.name)
-        (root / binary.name).chmod(0o755)
+        for program in (binary, compatibility):
+            shutil.copyfile(program, root / program.name)
+            (root / program.name).chmod(0o755)
         for file in ["README.md", "NOTICE.md", "LICENSE", "Cargo.lock"]:
             shutil.copyfile(ROOT / file, root / file)
+        # Ship the self-contained measurement tools with their local helpers.
+        # No source repository, Cargo or third-party Python modules are
+        # needed to benchmark a prebuilt CLI.
+        (root / "scripts").mkdir()
+        for script in ("bench_optimize.py", "bench_reload.py", "smoke_cli.py", "smoke_optimize.py", "visible.swift"):
+            shutil.copyfile(ROOT / "scripts" / script, root / "scripts" / script)
         for folder in ["docs", "examples", "crates/cli/sdk"]:
             # Build only from git's tracked inputs. Local dist/, .env and logs stay out.
             fixed = subprocess.check_output(["git", "ls-files", "-z", "--", folder], cwd=ROOT)
@@ -128,18 +140,46 @@ def main():
         shutil.unpack_archive(archive, clean)
         installed = clean / name
         bin_path = installed / binary.name
-        if bin_path.read_bytes() != binary.read_bytes():
-            raise SystemExit("CLI changed in transit")
-        for topic, phrase in (("stdlib", "state"), ("http", "add http --native"), ("env", "[env]")):
+        legacy = installed / compatibility.name
+        for script in ("bench_optimize.py", "bench_reload.py", "smoke_optimize.py"):
+            subprocess.run([sys.executable, "-B", installed / "scripts" / script, "--help"],
+                           cwd=clean, check=True, stdout=subprocess.DEVNULL, timeout=30)
+        for path, src, command in [(bin_path, binary, "louvre"), (legacy, compatibility, "louvre-ui")]:
+            if path.read_bytes() != src.read_bytes():
+                raise SystemExit("CLI changed in transit")
+            text = subprocess.check_output([path, "--version"], text=True, cwd=clean)
+            if text.strip().split() != [command, version[1]]:
+                raise SystemExit(f"Unexpected CLI version from {path}")
+        for topic, phrase in (("stdlib", "state"), ("http", "add http --native"), ("env", "[env]"),
+                              ("github", "--source --native"), ("analyze", "--optimize=auto|none|size|speed"),
+                              ("cache", "cache prune")):
             help_text = subprocess.check_output([bin_path, "help", topic], cwd=installed, timeout=15)
             if phrase.encode("utf-8") not in help_text:
                 raise SystemExit(f"Missing offline help for {topic}")
-        for example in ("examples/package-lab", "examples/network"):
-            subprocess.run([bin_path, "install", example, "--locked", "--offline"],
+        for example in ("examples/package-lab", "examples/network", "examples/optimizer"):
+            manifest = installed / example / "louvre.lock"
+            original = manifest.read_bytes()
+            subprocess.run([bin_path, "sync", example, "--locked", "--offline"],
                            cwd=installed, check=True, timeout=60)
+            subprocess.run([legacy, "install", example, "--locked", "--offline"],
+                           cwd=installed, check=True, timeout=60)
+            tree = json.loads(subprocess.check_output([legacy, "tree", example, "--json"],
+                                                      cwd=installed, timeout=60))
+            if not tree["roots"] or manifest.read_bytes() != original:
+                raise SystemExit("Compatibility entry or strict sync changed the locked graph")
+        # Exercise @sdk aliases from the extracted directory, never from the
+        # checkout. An analyzer remains optional for CLI users and builders.
+        type_flags = ["--types"] if os.getenv("LUAU_ANALYZE") else []
         for path in ("examples/hello.luau", "examples/async.luau", "examples/workbench", "examples/desktop",
-                     "examples/package-lab", "examples/network"):
-            subprocess.run([bin_path, "check", path], cwd=installed, check=True, timeout=60)
+                     "examples/package-lab", "examples/network", "examples/optimizer"):
+            subprocess.run([bin_path, "check", path, *type_flags], cwd=installed, check=True, timeout=60)
+        plan = json.loads(subprocess.check_output(
+            [bin_path, "analyze", "examples/optimizer", "--json"], cwd=installed, timeout=60))
+        if (plan["native"] != ["regex", "sqlite"] or plan["fallbacks"] or
+                plan["totals"]["packages_before"] != 5 or plan["profile"] != "core" or
+                plan["output"]["template"] != "compact+regex+sqlite" or
+                plan["linked_workers"] != plan["native"] or plan["in_process"] or plan["renderers"]):
+            raise SystemExit("The optimizer example did not select the prebuilt core with two isolated workers")
         report = subprocess.check_output([bin_path, "run", "tree", "--project", "examples/workbench",
                                           "--", "--json"], cwd=installed, timeout=60)
         if len(json.loads(report)["modules"]) != 3:

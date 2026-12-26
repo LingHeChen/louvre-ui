@@ -10,9 +10,9 @@ panel = "panels"
 footer = "readout"
 
 [scripts]
-start = "louvre-ui run ."
-dev = "louvre-ui dev ."
-check = "louvre-ui check ."
-tree = ["louvre-ui", "inspect", "."]
-prebuild = "louvre-ui check ."
-build = "louvre-ui build ."
+start = "louvre run ."
+dev = "louvre dev ."
+check = "louvre check ."
+tree = ["louvre", "inspect", "."]
+prebuild = "louvre check ."
+build = "louvre build ."

@@ -48,7 +48,7 @@ pub(super) struct ComponentView {
     measurement: OnceCell<Option<Rc<Measurement>>>,
     geometry: Geometry,
     pub(super) clocks: HashMap<String, Clock>,
-    pub(super) tables: table::Tables,
+    pub(super) tables: HashMap<String, gpui::UniformListScrollHandle>,
     pub(super) resources: Resources,
     pub(super) inputs: HashMap<String, Entity<input::TextInput>>,
     pub(super) hover: HashMap<String, (f32, bool)>,

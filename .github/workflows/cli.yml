@@ -4,6 +4,15 @@ on:
   push:
     branches: [main, 'release/**']
   workflow_dispatch:
+    inputs:
+      verify_size:
+        description: "Build size and speed runtimes, verify in-process built-ins and isolated linked workers"
+        type: boolean
+        default: false
+      verify_github_packages:
+        description: "Install the pinned public v0.4.0 packages in both modes, including a Cargo source build"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -71,7 +80,7 @@ jobs:
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           cargo build --locked -p louvre-cli
-          python3 -B scripts/assemble_registry.py target/debug/louvre-ui workers registry --fixture
+          python3 -B scripts/assemble_registry.py target/debug/louvre workers registry --fixture
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: native-registry
@@ -83,7 +92,7 @@ jobs:
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     needs: registry
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix: *platforms
@@ -137,7 +146,8 @@ jobs:
       - name: Build desktop CLI
         run: |
           find crates compat extensions packages -type f -exec touch {} +
-          cargo build --release --locked --target ${{ matrix.target }} -p louvre-sqlite -p louvre-regex
+          CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+            cargo build --release --locked --target ${{ matrix.target }} -p louvre-sqlite -p louvre-regex
           worker_path="$(cd target/${{ matrix.target }}/release && pwd)"
           if [ "$RUNNER_OS" = Windows ]; then worker_path="$(cygpath -w "$worker_path")"; fi
           python_bin=python3
@@ -161,14 +171,38 @@ jobs:
       - name: Test headless projects, plugins and core
         run: cargo test --locked
       - name: Exercise compiled modules and reload transactions
-        run: cargo test --locked --release --target ${{ matrix.target }} -p louvre-cli --features desktop --bin louvre-ui
+        run: cargo test --locked --release --target ${{ matrix.target }} -p louvre-cli --features desktop --lib
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: native-registry
           path: registry
+      - name: Verify Luau pruning and native worker isolation
+        run: |
+          cli="target/${{ matrix.target }}/release/louvre"
+          extra=()
+          if [ "${{ inputs.verify_size }}" = "true" ]; then extra+=(--size); fi
+          case "$RUNNER_OS" in
+            Windows)
+              python -B scripts/smoke_optimize.py "$cli.exe" --desktop "${extra[@]}"
+              ;;
+            Linux)
+              unset WAYLAND_DISPLAY
+              export XDG_RUNTIME_DIR="$RUNNER_TEMP/louvre-runtime" LIBGL_ALWAYS_SOFTWARE=1
+              mkdir -m 700 -p "$XDG_RUNTIME_DIR"
+              dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_optimize.py "$cli" --desktop "${extra[@]}"
+              ;;
+            *)
+              python3 -B scripts/smoke_optimize.py "$cli" "${extra[@]}"
+              ;;
+          esac
+      - name: Link two source workers and their shared SDK
+        if: inputs.verify_size
+        run: |
+          cargo test --locked --release --target ${{ matrix.target }} -p louvre-cli --features desktop --lib \
+            linked_source_worker_roundtrip -- --ignored --nocapture
       - name: Test the CLI without Rust on PATH
         run: |
-          cli="target/${{ matrix.target }}/release/louvre-ui"
+          cli="target/${{ matrix.target }}/release/louvre"
           case "$RUNNER_OS" in
             Windows)
               cli="$cli.exe"
@@ -201,6 +235,49 @@ jobs:
           else
             python3 -B scripts/cli_dist.py "$cli" --registry registry
           fi
+      - name: Measure app size, edited-module rebuilds and native startup
+        if: inputs.verify_size
+        run: |
+          cli="target/${{ matrix.target }}/release/louvre"
+          py=python3
+          if [ "$RUNNER_OS" = Windows ]; then cli="$cli.exe"; py=python; fi
+          "$py" -B scripts/bench_optimize.py "$cli" --rounds 7 --startup --output measurements
+          case "$RUNNER_OS" in
+            Windows)
+              "$py" -B scripts/bench_reload.py "$cli" > measurements/reload.json
+              ;;
+            Linux)
+              unset WAYLAND_DISPLAY
+              export XDG_RUNTIME_DIR="$RUNNER_TEMP/louvre-runtime" LIBGL_ALWAYS_SOFTWARE=1
+              dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" "$py" -B scripts/bench_reload.py "$cli" > measurements/reload.json
+              ;;
+          esac
+      - name: Save raw timings and dependency reports
+        if: inputs.verify_size
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: measurements-${{ matrix.target }}
+          path: measurements/**/*.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Exercise real GitHub releases and source builds
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_github_packages
+        run: |
+          cli="target/${{ matrix.target }}/release/louvre"
+          case "$RUNNER_OS" in
+            Windows)
+              python -B scripts/smoke_github.py "$cli.exe" --desktop
+              ;;
+            Linux)
+              unset WAYLAND_DISPLAY
+              export XDG_RUNTIME_DIR="$RUNNER_TEMP/louvre-runtime"
+              export LIBGL_ALWAYS_SOFTWARE=1
+              dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 -B scripts/smoke_github.py "$cli" --desktop
+              ;;
+            macOS)
+              python3 -B scripts/smoke_github.py "$cli"
+              ;;
+          esac
       - name: Upload verified CLI
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

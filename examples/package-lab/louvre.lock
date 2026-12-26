@@ -1,26 +1,28 @@
-format = 1
+format = 2
 manifest_sha256 = "aa23052de99b572d9c48dcc4762366e04a605fa84022e47f46b8060192c152dc"
 
-[packages.classic]
+[[package]]
+name = "classic"
 version = "1.0.0"
 source = "bundled"
 sha256 = "30b1e249897abde2919d70c36aaf8dff6228f587b0a388065179ea2bf5cad024"
-native = false
 
-[packages.json]
+[[package]]
+name = "json"
 version = "0.1.2"
 source = "bundled"
 sha256 = "626c8c2f9afc876c2fb32d5e473f5c8f0681b36948694451af20a41478452d32"
-native = false
 
-[packages.regex]
+[[package]]
+name = "regex"
 version = "1.0.0"
+native = true
 source = "bundled"
 sha256 = "7a9f7906888f6972739a674255d03064ad10164049eb0c8ce6920160b96687f0"
-native = true
 
-[packages.sqlite]
+[[package]]
+name = "sqlite"
 version = "1.0.0"
+native = true
 source = "bundled"
 sha256 = "bb8d23a1ba3634de8e89286be74b4760ca8abb70b11809c8f18014e2f7fd7f81"
-native = true

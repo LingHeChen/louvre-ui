@@ -1,0 +1,23 @@
+format = 2
+manifest_sha256 = "19b9d8e540b2382b4812488706dc588d93a3540e989e6e14bb61a8b479c490ef"
+
+[[package]]
+name = "csv"
+version = "1.0.0"
+native = true
+source = "github.com/LingHeChen/louvre-ui"
+mode = "prebuilt"
+tag = "v0.4.0"
+artifact = "csv-1.0.0.lvpk"
+sha256 = "6779c36d6fba468e47d861568b58fb18568e547bc541a4d333c376eec352723e"
+
+[[package]]
+name = "json"
+version = "0.1.2"
+source = "github.com/LingHeChen/louvre-ui"
+mode = "source"
+tag = "v0.4.0"
+commit = "56ed924c6b07ee0e19b6e49d80fb52252e330071"
+subdir = "packages/json"
+sha256 = "3bccc372e5c271d82076834777b825bfe35c5f6e169884e26cd1fee1324ff57d"
+tree_sha256 = "558d3f71e8e52228f6c9de1e64b01dfd05d08bf0cdac5e0fdc67a23ccf646fa4"

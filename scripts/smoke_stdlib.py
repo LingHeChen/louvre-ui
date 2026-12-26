@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from smoke_cli import MAC, WIN, ROOT, SUFFIX, call, isolated, native_runner, require, visible
+from smoke_cli import MAC, WIN, ROOT, SUFFIX, build_application, call, copy_cli, isolated, native_runner, require, visible
 
 CHILD = '''--!strict
 local ui, win = require("ui"), require("window")
@@ -76,7 +76,7 @@ local function verify()
     assert(await(store.get("profile")).n==123)
     local program=assert(env.get("ECHO"))
     local exit=await(process.exec(program,{"--version"},10000))
-    assert(exit.success and string.find(exit.stdout,"louvre%-ui"))
+    assert(exit.success and string.match(exit.stdout,"^%s*(.-)%s*$")==__CLI_VERSION__, "unexpected CLI version")
     if env.get("CLIP")=="1" then
         -- Only enabled on a disposable hosted CI desktop.
         local marker="Louvre ✷ 剪贴板 "..round
@@ -268,18 +268,19 @@ def exercise(command, cwd, env, probe, rounds, reports, project, keys):
                 child.wait(timeout=10)
 
 
-def verify(cli, desktop=False, clipboard=False, tray=False, hotkey=False, keys=False, analyzer=None):
+def verify(cli, desktop=False, clipboard=False, tray=False, hotkey=False, keys=False, analyzer=None, compiler_home=None):
     with tempfile.TemporaryDirectory(prefix="louvre-stdlib-") as tmp, server() as (origin, reports):
         base = Path(tmp).resolve()
         env = isolated(base)
         env["LOUVRE_HOME"] = str(base / "profile")
-        binary = base / cli.name
-        shutil.copy2(cli, binary)
+        binary = copy_cli(cli, base)
         project = base / "开发 目录"
         project.mkdir()
         src = project / "src"
         src.mkdir()
-        (src / "main.luau").write_text(MAIN, encoding="utf-8")
+        version = call([binary, "--version"], base, env).strip()
+        require(version.startswith(("louvre ", "louvre-ui ")), f"unexpected CLI version: {version}")
+        (src / "main.luau").write_text(MAIN.replace("__CLI_VERSION__", json.dumps(version)), encoding="utf-8")
         (src / "child.luau").write_text(CHILD, encoding="utf-8")
         (project / ".env").write_text("ROUND=one\nSECRET=only available in development\n", encoding="utf-8")
         (project / ".env.production").write_text("ROUND=release\nSECRET=must-not-ship\n", encoding="utf-8")
@@ -322,7 +323,7 @@ test=["louvre-ui","check","."]
             del env["LUAU_ANALYZE"]
         require("status-one" in run("inspect", "--json"), "missing dev configuration")
         output = base / ("native" + SUFFIX)
-        run("build", ".", "-o", output)
+        build_application(binary, project, output, env, compiler_home)
         exe = native_runner(output)
         probe = base / "visible"
         if desktop:
@@ -347,7 +348,8 @@ if __name__ == "__main__":
     parser.add_argument("--tray", action="store_true")
     parser.add_argument("--hotkey", action="store_true")
     parser.add_argument("--analyzer", type=Path)
+    parser.add_argument("--size-home", type=Path, help="compile a specialized runner using this disposable cache")
     args = parser.parse_args()
     if (args.ci_clipboard or args.keys) and os.getenv("GITHUB_ACTIONS") != "true":
         raise SystemExit("Keyboard and clipboard probes run only on a disposable CI desktop")
-    verify(args.binary.resolve(strict=True), args.desktop, args.ci_clipboard, args.tray, args.hotkey, args.keys, args.analyzer)
+    verify(args.binary.resolve(strict=True), args.desktop, args.ci_clipboard, args.tray, args.hotkey, args.keys, args.analyzer, args.size_home)

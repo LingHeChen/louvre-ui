@@ -263,6 +263,7 @@ impl ComponentView {
         match n.kind.as_str() {
             "Text" if measure => e = e.child(n.text.clone()),
             "Text" => e = e.child(self.resources.labels.label(&n.text)),
+            #[cfg(louvre_cap = "grid")]
             "Table" | "VirtualList" => {
                 e = e.child(table::element(
                     n,
@@ -272,9 +273,11 @@ impl ComponentView {
                     self.resources.bounds.clone(),
                 ))
             }
+            #[cfg(louvre_cap = "image")]
             "Image" => {
                 e = e.child(img(self.resources.images.source(&n.src)).size_full());
             }
+            #[cfg(louvre_cap = "canvas")]
             "Canvas" => {
                 let nodes = n.children.clone();
                 let angles = self.clocks.clone();

@@ -80,9 +80,10 @@ pub fn package(name: &str) -> Result<Archive> {
                 &["is_match", "find"],
             ),
             _ => {
-                return Err(
-                    format!("unknown package {name:?}, specify --path or --registry").into(),
-                );
+                return Err(format!(
+                    "unknown package {name:?}, specify --github, --path or --registry"
+                )
+                .into());
             }
         };
     let entry = "src/index.luau".to_owned();

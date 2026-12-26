@@ -7,22 +7,38 @@ use std::sync::Arc;
 fn check(permissions: &Permissions, req: &Value, pool: &Pool) -> Result<()> {
     let op = string(req, "op")?;
     let allowed = match op {
-        "clipboard.read" | "clipboard.write" => permissions.clipboard,
+        "clipboard.read" | "clipboard.write" if cfg!(louvre_cap = "clipboard") => {
+            permissions.clipboard
+        }
         "dialog.open" | "dialog.directory" | "dialog.openMany" | "dialog.save"
-        | "dialog.message" | "dialog.confirm" => permissions.dialog,
-        "shell.url" | "shell.open" | "shell.reveal" => permissions.shell,
-        "shortcut.register" => req["global"] != true || permissions.shortcut,
-        "menu.set" | "menu.popup" | "menu.context" | "screen.list" | "system.theme"
-        | "window.list" | "window.info" | "window.title" | "window.open" | "window.close"
+        | "dialog.message" | "dialog.confirm"
+            if cfg!(louvre_cap = "dialog") =>
+        {
+            permissions.dialog
+        }
+        "shell.url" | "shell.open" | "shell.reveal" if cfg!(louvre_cap = "shell") => {
+            permissions.shell
+        }
+        "shortcut.register" if cfg!(louvre_cap = "shortcut") => {
+            req["global"] != true || permissions.shortcut
+        }
+        "menu.set" | "menu.popup" | "menu.context" if cfg!(louvre_cap = "menu") => true,
+        "screen.list" if cfg!(louvre_cap = "screen") => true,
+        "system.theme" if cfg!(louvre_cap = "system") => true,
+        "window.list" | "window.info" | "window.title" | "window.open" | "window.close"
         | "window.focus" | "window.post" | "window.minimize" | "window.maximize"
-        | "window.fullscreen" | "window.resize" => true,
-        "tray.create" => permissions.tray && pool.has_service("tray"),
+        | "window.fullscreen" | "window.resize"
+            if cfg!(louvre_cap = "window") =>
+        {
+            true
+        }
+        "tray.create" if cfg!(louvre_cap = "tray") => permissions.tray && pool.has_service("tray"),
         _ => return Err("unknown desktop request".into()),
     };
     if !allowed {
         return Err(format!("permission denied for {op}").into());
     }
-    if op == "shell.url" {
+    if cfg!(louvre_cap = "shell") && op == "shell.url" {
         let url = url::Url::parse(string(req, "url")?)?;
         if !matches!(url.scheme(), "http" | "https")
             || url.host_str().is_none()
@@ -32,7 +48,7 @@ fn check(permissions: &Permissions, req: &Value, pool: &Pool) -> Result<()> {
             return Err("shell.openUrl requires an http(s) URL without credentials".into());
         }
     }
-    if op == "window.open" {
+    if cfg!(louvre_cap = "window") && op == "window.open" {
         let path = string(req, "entry")?;
         if !path.starts_with("src/") || !path.ends_with(".luau") {
             return Err("window entry must be a project script under src/".into());
@@ -51,7 +67,7 @@ fn prepare(
     let req = &mut call.request;
     let op = string(req, "op")?;
     match op {
-        "window.open" => {
+        "window.open" if cfg!(louvre_cap = "window") => {
             let pool = pool.clone();
             let cfg = cfg.clone();
             let entry = string(req, "entry")?.to_owned();
@@ -65,7 +81,7 @@ fn prepare(
         "window.post" => {
             req["from"] = pool.desktop.as_ref().ok_or("no window")?.window_id().into();
         }
-        "shell.open" | "shell.reveal" => {
+        "shell.open" | "shell.reveal" if cfg!(louvre_cap = "shell") => {
             let path = files.shell_path(string(req, "path")?)?;
             if op == "shell.open"
                 && path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
@@ -92,7 +108,9 @@ fn prepare(
             }
             req["path"] = path.to_str().ok_or("expected a UTF-8 path")?.into();
         }
-        "dialog.open" | "dialog.directory" | "dialog.openMany" | "dialog.save" => {
+        "dialog.open" | "dialog.directory" | "dialog.openMany" | "dialog.save"
+            if cfg!(louvre_cap = "dialog") =>
+        {
             if op == "dialog.save" && req.get("directory").is_none() {
                 req["directory"] = files.data.to_str().ok_or("expected a UTF-8 path")?.into();
             }
@@ -119,50 +137,68 @@ fn battery() -> Result<Value> {
 }
 
 pub fn install(host: &mut Host, cfg: &Settings, pool: &Pool, files: Arc<Storage>) -> Result<()> {
-    host.register_event("std.desktop")?;
+    if cfg!(louvre_cap = "desktop") {
+        host.register_event("std.desktop")?;
+    }
     let cfg = cfg.clone();
     let pool = pool.clone();
     #[cfg(feature = "desktop")]
     if let Some(handle) = &pool.desktop {
-        let id = handle.window_id().to_owned();
-        host.register("std.windowId", move |_: ()| Ok(id.clone()))?;
-        let quit = handle.clone();
-        host.register_action("std.quit", move |_: ()| {
-            let handle = quit.clone();
-            Ok(move || {
-                let _ = handle.quit();
-            })
-        })?;
-        let lease = handle.clone();
-        host.register_resource("std.binding", move |key: String| {
-            uuid::Uuid::parse_str(&key).map_err(error)?;
-            let lease = lease.clone();
-            Ok(move || lease.lease(key))
-        })?;
-        let notify = cfg.permissions.notification;
-        let name = cfg.name.clone();
-        host.register_task("std.notification", move |req: Value, token| {
-            if !notify {
-                return Err(error("permission denied for notification"));
-            }
-            if token.is_cancelled() {
-                return Err(error("notification cancelled"));
-            }
-            let title = string(&req, "title").map_err(error)?;
-            let body = req["body"].as_str().unwrap_or("");
-            if title.len() > 512 || body.len() > 8192 || title.contains('\0') || body.contains('\0')
-            {
-                return Err(error("invalid notification text"));
-            }
-            notify_rust::Notification::new()
-                .appname(&name)
-                .summary(title)
-                .body(body)
-                .show()
-                .map_err(error)?;
-            Ok(true)
-        })?;
-        host.register_task("std.battery", |_: (), _| battery().map_err(error))?;
+        if cfg!(louvre_cap = "window") {
+            let id = handle.window_id().to_owned();
+            host.register("std.windowId", move |_: ()| Ok(id.clone()))?;
+        }
+        if cfg!(louvre_cap = "app") {
+            let quit = handle.clone();
+            host.register_action("std.quit", move |_: ()| {
+                let handle = quit.clone();
+                Ok(move || {
+                    let _ = handle.quit();
+                })
+            })?;
+        }
+        if cfg!(louvre_cap = "desktop") {
+            let lease = handle.clone();
+            host.register_resource("std.binding", move |key: String| {
+                uuid::Uuid::parse_str(&key).map_err(error)?;
+                let lease = lease.clone();
+                Ok(move || lease.lease(key))
+            })?;
+        }
+        if cfg!(louvre_cap = "notification") {
+            let notify = cfg.permissions.notification;
+            let name = cfg.name.clone();
+            host.register_task("std.notification", move |req: Value, token| {
+                if !notify {
+                    return Err(error("permission denied for notification"));
+                }
+                if token.is_cancelled() {
+                    return Err(error("notification cancelled"));
+                }
+                let title = string(&req, "title").map_err(error)?;
+                let body = req["body"].as_str().unwrap_or("");
+                if title.len() > 512
+                    || body.len() > 8192
+                    || title.contains('\0')
+                    || body.contains('\0')
+                {
+                    return Err(error("invalid notification text"));
+                }
+                notify_rust::Notification::new()
+                    .appname(&name)
+                    .summary(title)
+                    .body(body)
+                    .show()
+                    .map_err(error)?;
+                Ok(true)
+            })?;
+        }
+        if cfg!(louvre_cap = "system") {
+            host.register_task("std.battery", |_: (), _| battery().map_err(error))?;
+        }
+        if !cfg!(louvre_cap = "desktop") {
+            return Ok(());
+        }
         let handle = handle.clone();
         host.register_deferred("std.ui", move |req: Value, token, done| {
             let mut call = louvre_gpui::DesktopCall::new(req, token, done);
@@ -176,17 +212,29 @@ pub fn install(host: &mut Host, cfg: &Settings, pool: &Pool, files: Arc<Storage>
         return Ok(());
     }
     let _ = files;
-    host.register("std.windowId", |_: ()| Ok("main"))?;
-    host.register_action("std.quit", |_: ()| Ok(|| {}))?;
-    host.register_resource("std.binding", |_: String| Ok(|| {}))?;
-    host.register_deferred("std.ui", move |req: Value, _, done| {
-        let err = check(&cfg.permissions, &req, &pool)
-            .err()
-            .map(error)
-            .unwrap_or_else(|| error("desktop unavailable during preview"));
-        done.finish(Err(err))
-    })?;
-    for name in ["std.notification", "std.battery"] {
+    if cfg!(louvre_cap = "window") {
+        host.register("std.windowId", |_: ()| Ok("main"))?;
+    }
+    if cfg!(louvre_cap = "app") {
+        host.register_action("std.quit", |_: ()| Ok(|| {}))?;
+    }
+    if cfg!(louvre_cap = "desktop") {
+        host.register_resource("std.binding", |_: String| Ok(|| {}))?;
+        host.register_deferred("std.ui", move |req: Value, _, done| {
+            let err = check(&cfg.permissions, &req, &pool)
+                .err()
+                .map(error)
+                .unwrap_or_else(|| error("desktop unavailable during preview"));
+            done.finish(Err(err))
+        })?;
+    }
+    for (name, enabled) in [
+        ("std.notification", cfg!(louvre_cap = "notification")),
+        ("std.battery", cfg!(louvre_cap = "system")),
+    ] {
+        if !enabled {
+            continue;
+        }
         host.register_deferred(name, |_: Value, _, done| {
             done.finish(Err(error("desktop unavailable during preview")))
         })?;

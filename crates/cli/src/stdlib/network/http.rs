@@ -1,10 +1,20 @@
-use super::{B64, Engine, MAX, Network, Result, Value, json, string};
+#[cfg(feature = "net-http")]
+use super::{B64, Engine, MAX, json};
+#[cfg(any(feature = "net-http", feature = "net-sse"))]
+use super::{Network, string};
+use super::{Result, Value};
+#[cfg(feature = "net-http")]
+use reqwest::multipart;
+#[cfg(any(feature = "net-http", feature = "net-sse"))]
 use reqwest::{
     Client, Method, RequestBuilder,
     header::{HeaderMap, HeaderName, HeaderValue},
-    multipart,
 };
-use std::{collections::BTreeMap, path::Path};
+use std::collections::BTreeMap;
+#[cfg(feature = "net-http")]
+use std::path::Path;
+#[cfg(not(any(feature = "net-http", feature = "net-sse")))]
+use tokio_tungstenite::tungstenite::http::header::{HeaderMap, HeaderName, HeaderValue};
 
 fn header_values(req: &Value, key: &str) -> Result<BTreeMap<String, String>> {
     let Some(value) = req.get(key) else {
@@ -47,9 +57,11 @@ pub(super) fn headers(req: &Value) -> Result<HeaderMap> {
     Ok(out)
 }
 
+#[cfg(feature = "net-http")]
 async fn data(files: std::sync::Arc<super::Storage>, path: String) -> Result<Vec<u8>> {
     tokio::task::spawn_blocking(move || files.read(&path)).await?
 }
+#[cfg(any(feature = "net-http", feature = "net-sse"))]
 impl Network {
     fn client(&self, req: &Value) -> Result<Client> {
         let builder = Client::builder()
@@ -82,6 +94,7 @@ impl Network {
         }
         Ok(builder)
     }
+    #[cfg(feature = "net-http")]
     async fn body(&self, builder: RequestBuilder, req: &Value) -> Result<RequestBuilder> {
         if ["body", "json", "form", "upload"]
             .iter()
@@ -123,6 +136,7 @@ impl Network {
         }
         Ok(builder)
     }
+    #[cfg(feature = "net-http")]
     pub(super) async fn http(
         &self,
         req: &Value,

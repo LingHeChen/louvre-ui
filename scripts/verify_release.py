@@ -69,7 +69,16 @@ def main():
             get(file, checks[file], registry)
         shutil.unpack_archive(archive, root / "unpacked")
         install = root / "unpacked" / folder
-        binary = install / ("louvre-ui.exe" if WIN else "louvre-ui")
+        binary = install / ("louvre.exe" if WIN else "louvre")
+        legacy = install / ("louvre-ui.exe" if WIN else "louvre-ui")
+        if binary.is_file():
+            require(legacy.is_file(), "missing louvre-ui compatibility entry")
+            for cli in (binary, legacy):
+                output = subprocess.check_output([cli, "tree", install / "examples/package-lab", "--json"])
+                require(b'"roots"' in output, f"missing dependency tree from {cli}")
+        else:
+            # Public releases through 0.4.0 shipped only the original name.
+            binary = legacy
         verify(binary, registry, args.desktop, install / "examples/package-lab",
                None if args.local else base + "registry.toml")
         verify_stdlib(binary, desktop=args.desktop)

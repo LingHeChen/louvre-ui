@@ -3,12 +3,17 @@
 mod archive;
 pub(crate) mod bundled;
 mod commands;
+mod github;
+mod lockfile;
+mod managed;
 mod registry;
 mod solve;
+mod tree;
 
 use crate::{Result, fail, manifest::Manifest, native, project};
 use archive::{Archive, MAX_ARCHIVE};
 pub(super) use commands::run;
+pub(crate) use github::link::Library;
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -27,6 +32,7 @@ const MAX_TOTAL: usize = 80 * 1024 * 1024;
 #[serde(untagged, deny_unknown_fields)]
 pub enum Dependency {
     Range(String),
+    Github(Box<github::Spec>),
     Detail {
         version: Option<String>,
         path: Option<String>,
@@ -36,6 +42,7 @@ pub enum Dependency {
 impl Dependency {
     fn parts(&self) -> Result<(VersionReq, Source)> {
         let (version, source) = match self {
+            Self::Github(spec) => return spec.parts(),
             Self::Range(v) => (v.as_str(), Source::Bundled),
             Self::Detail {
                 version,
@@ -61,6 +68,7 @@ enum Source {
     Bundled,
     Path(String),
     Registry(String),
+    Github(Box<github::Spec>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,21 +79,24 @@ struct Pin {
     sha256: String,
     native: bool,
     artifact: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    github: Option<github::Resolved>,
 }
 impl Pin {
     fn approval(&self) -> Result<Option<PathBuf>> {
-        if self.native && self.source != Source::Bundled {
+        // Source builds are approved separately, by recipe and executable digest.
+        if self.native && self.source != Source::Bundled && !self.builds_worker() {
             return Ok(Some(native::home()?.join("approved").join(&self.sha256)));
         }
         Ok(None)
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Lock {
     format: u32,
     manifest_sha256: String,
     packages: BTreeMap<String, Pin>,
+    edges: BTreeMap<String, Vec<String>>,
 }
 impl Lock {
     fn read(root: &Path) -> Result<Option<Self>> {
@@ -93,15 +104,28 @@ impl Lock {
         if !path.try_exists()? {
             return Ok(None);
         }
-        let lock: Self =
-            toml::from_str(&project::read(&path, 1024 * 1024)?).map_err(|e| fail(&path, e))?;
-        if lock.format != 1 || lock.packages.len() > MAX_PACKAGES {
+        let lock = Self::decode(&project::read(&path, 1024 * 1024)?).map_err(|e| fail(&path, e))?;
+        check_digest(&lock.manifest_sha256)?;
+        if lock.packages.len() > MAX_PACKAGES {
             return Err("unsupported or oversized louvre.lock".into());
         }
         for (name, pin) in &lock.packages {
             ensure_name(name)?;
             Version::parse(&pin.version)?;
             check_digest(&pin.sha256)?;
+            match &pin.source {
+                Source::Github(spec) => spec.validate_pin(pin)?,
+                _ if pin.github.is_some() => {
+                    return Err("GitHub resolution on a non-GitHub package".into());
+                }
+                Source::Registry(_) if pin.artifact.is_none() => {
+                    return Err(format!("missing registry artifact for {name}").into());
+                }
+                Source::Path(_) | Source::Bundled if pin.artifact.is_some() => {
+                    return Err(format!("unexpected lockfile artifact for {name}").into());
+                }
+                _ => {}
+            }
             if let Some(file) = &pin.artifact {
                 registry::filename(file)?;
             }
@@ -188,6 +212,9 @@ fn roots(m: &Manifest) -> Result<BTreeMap<String, (VersionReq, Source, bool)>> {
         for (name, d) in packages {
             ensure_name(name)?;
             let (req, source) = d.parts()?;
+            if !native && matches!(&source, Source::Github(s) if s.cargo_options()) {
+                return Err("Cargo options require a native dependency".into());
+            }
             if result.insert(name.clone(), (req, source, native)).is_some() {
                 return Err(format!("{name} is declared both as Luau and native").into());
             }
@@ -215,12 +242,12 @@ impl Selected {
         let builtin = pin.source == Source::Bundled;
         if builtin && bytes != bundled::package(name)?.bytes()? {
             return Err(format!(
-                "{name} differs from this CLI's built-in catalog, run louvre-ui update"
+                "{name} differs from this CLI's built-in catalog, run louvre update"
             )
             .into());
         }
         let archive: Archive = serde_json::from_slice(&bytes)?;
-        archive.validate(builtin)?;
+        archive.validate(builtin || pin.builds_worker())?;
         let m = &archive.manifest;
         if m.name != name || m.version != pin.version || m.native.is_some() != pin.native {
             return Err(format!("package identity or kind mismatch for {name}").into());
@@ -236,7 +263,7 @@ impl Selected {
             && !native::approved(&path)
         {
             return Err(format!(
-                "unapproved native executable in {} ({}). Review the package, then run louvre-ui install --allow-native",
+                "unapproved native executable in {} ({}). Review the package, then run louvre sync --allow-native",
                 self.archive.manifest.name, self.pin.sha256
             ).into());
         }
@@ -262,29 +289,30 @@ pub fn load(
     if direct.is_empty() {
         return Ok((installed, BTreeMap::new()));
     }
-    let lock = Lock::read(root)?.ok_or("missing louvre.lock, run louvre-ui install")?;
+    let lock = Lock::read(root)?.ok_or("missing louvre.lock, run louvre sync")?;
     if lock.manifest_sha256 != Lock::fingerprint(config)? {
-        return Err("dependencies changed, run louvre-ui install".into());
+        return Err("dependencies changed, run louvre sync".into());
     }
     let mut graph = Graph::new();
     let mut size = 0;
-    for (name, pin) in lock.packages {
+    for (name, pin) in &lock.packages {
         let file = cache_path(root, &pin.sha256);
         let bytes = cached(root, &pin.sha256)?
-            .ok_or_else(|| format!("missing installed package {name}, run louvre-ui install"))?;
+            .ok_or_else(|| format!("missing installed package {name}, run louvre sync"))?;
         size += bytes.len();
         if size > MAX_TOTAL {
             return Err("installed dependency budget exceeded".into());
         }
-        let selected = Selected::verify(&name, pin, bytes)?;
+        let selected = Selected::verify(name, pin.clone(), bytes)?;
         selected.trusted()?;
         if let Some(approval) = selected.pin.approval()? {
             installed.watched.insert(approval);
         }
         installed.watched.insert(file);
-        graph.insert(name, selected);
+        graph.insert(name.clone(), selected);
     }
     solve::validate(config, &graph)?;
+    lock.verify_edges(&graph)?;
     let entry = |name: &str| {
         (
             name.to_owned(),
@@ -295,7 +323,19 @@ pub fn load(
     imports.insert(String::new(), direct.keys().map(|k| entry(k)).collect());
     for (name, p) in &graph {
         let a = &p.archive;
-        if let Some(mut image) = a.image(p.pin.source == Source::Bundled)? {
+        if p.pin.builds_worker() {
+            let worker = github::Worker::read(root, name, &p.pin)?.ok_or_else(|| {
+                format!("missing local build for {name}, run louvre sync --allow-native")
+            })?;
+            worker.trusted(name)?;
+            size += worker.bytes.len();
+            if size > MAX_TOTAL {
+                return Err("installed dependency budget exceeded".into());
+            }
+            installed.watched.insert(worker.path.clone());
+            installed.watched.insert(worker.approval.clone());
+            installed.native.insert(name.clone(), worker.image(a)?);
+        } else if let Some(mut image) = a.image(p.pin.source == Source::Bundled)? {
             image.approval = p.pin.approval()?;
             installed.native.insert(name.clone(), image);
         }

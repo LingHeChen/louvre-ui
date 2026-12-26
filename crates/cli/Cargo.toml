@@ -1,5 +1,6 @@
 [package]
 name = "louvre-cli"
+default-run = "louvre"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -8,25 +9,46 @@ license-file.workspace = true
 description = "Project scaffolding, validation and development tools for Louvre UI"
 
 [[bin]]
-name = "louvre-ui"
+name = "louvre"
 path = "src/main.rs"
+
+[[bin]]
+name = "louvre-ui"
+path = "src/compat.rs"
 
 [features]
 default = ["network", "tray"]
-network = []
+network = ["net-http", "net-sse", "net-ws", "net-tcp", "net-udp"]
+net-http = ["dep:tokio", "dep:reqwest"]
+net-sse = ["dep:tokio", "dep:reqwest", "dep:bytes"]
+net-ws = ["dep:tokio", "dep:tokio-tungstenite", "dep:futures-util"]
+net-udp = ["dep:tokio"]
+net-tcp = ["dep:tokio"]
+linked-sqlite = ["dep:louvre-sqlite"]
+linked-regex = ["dep:louvre-regex"]
+inline-regex = ["dep:louvre-regex"]
+inline-sqlite = ["dep:louvre-sqlite"]
 tray = ["louvre-gpui?/tray"]
-desktop = ["dep:louvre-gpui", "louvre-ui/native-package","dep:notify-rust","dep:starship-battery"]
+desktop = ["dep:louvre-gpui", "dep:notify-rust", "dep:starship-battery", "dep:notify"]
 
 [dependencies]
-louvre-ui.workspace = true
+louvre-sqlite = { path = "../../extensions/sqlite", optional = true }
+louvre-regex = { path = "../../extensions/regex", optional = true }
+louvre-ui = { workspace = true, features = ["native-package"] }
 louvre-plugins.workspace = true
+tree-sitter = "0.25.10"
+tree-sitter-luau = "1.2.0"
 louvre-gpui = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 tempfile = "3"
 toml = "1.2"
 flate2 = "1.1"
+adler2 = { version = "2", default-features = false }
+zip = { version = "2.6.1", default-features = false, features = ["deflate-flate2", "flate2"] }
 sha2 = "0.10"
+hmac = "0.12"
+getrandom = "0.3"
 base64 = "0.22"
 semver = "1"
 toml_edit = "0.25"
@@ -42,15 +64,20 @@ percent-encoding = "2"
 cap-std = "4"
 sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 
-reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "multipart", "json", "socks"] }
-tokio = { version="1", features=["rt-multi-thread", "time", "net", "io-util", "sync", "macros"] }
-tokio-tungstenite = { version="0.29", features=["rustls-tls-webpki-roots"] }
-futures-util = {version="0.3", features=["sink"]}
+reqwest = { optional = true, version = "0.12.28", default-features = false, features = ["rustls-tls", "multipart", "json", "socks"] }
+tokio = { optional = true, version="1", features=["rt-multi-thread", "time", "net", "io-util", "sync", "macros"] }
+tokio-tungstenite = { optional = true, version="0.29", features=["rustls-tls-webpki-roots"] }
+futures-util = { optional = true, version="0.3", features=["sink"]}
 
-bytes = "1"
+bytes = { version = "1", optional = true }
 
 notify-rust = {version="4", optional=true}
+notify = { version = "8.2", optional = true, default-features = false, features = ["macos_kqueue"] }
 starship-battery = {version="0.11", optional=true}
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["process"] }
 
 [build-dependencies]
 flate2 = "1"
+sha2 = "0.10"

@@ -47,7 +47,7 @@ pub struct Archive {
     pub executables: BTreeMap<String, String>,
 }
 
-fn safe_path(path: &str) -> Result<()> {
+pub(super) fn safe_path(path: &str) -> Result<()> {
     if path.len() > 220
         || path.contains(['\\', ':'])
         || path.chars().any(char::is_control)
@@ -139,6 +139,16 @@ fn walk(
 
 impl Archive {
     pub fn directory(root: &Path) -> Result<Self> {
+        Self::read_directory(root, None)
+    }
+
+    /// A source snapshot contains the portable Luau adapter and protocol only.
+    /// Never trust a binary found in a downloaded source tree.
+    pub(super) fn source(root: &Path, repository: &Path) -> Result<Self> {
+        Self::read_directory(root, Some(repository))
+    }
+
+    fn read_directory(root: &Path, repository: Option<&Path>) -> Result<Self> {
         project::directory(root)?;
         let mut manifest: Metadata =
             toml::from_str(&project::read(&root.join("package.toml"), 65536)?)?;
@@ -147,7 +157,10 @@ impl Archive {
         walk(root, &root.join("src"), &mut files, &mut 0, &mut 0)?;
         let mut executables = BTreeMap::new();
         let mut budget = MAX_ARCHIVE;
-        if let Some(native) = &manifest.native {
+        if let Some(native) = &mut manifest.native {
+            if repository.is_some() {
+                native.binaries.clear();
+            }
             for (platform, rel) in &native.binaries {
                 let raw = read_file(&child(root, rel)?, MAX_EXECUTABLE.min(budget))?;
                 let data = B64.encode(raw);
@@ -162,7 +175,13 @@ impl Archive {
             .try_exists()?
             .then(|| project::read(&types, 256 * 1024))
             .transpose()?;
-        let license = project::read(&root.join("LICENSE"), 512 * 1024)?;
+        let mut license_path = root.join("LICENSE");
+        if !license_path.try_exists()?
+            && let Some(repo) = repository
+        {
+            license_path = repo.join("LICENSE");
+        }
+        let license = project::read(&license_path, 512 * 1024)?;
         let package = Self {
             format: 1,
             manifest,
@@ -171,12 +190,12 @@ impl Archive {
             types,
             executables,
         };
-        package.validate(false)?;
+        package.validate(repository.is_some())?;
         package.syntax()?;
         Ok(package)
     }
 
-    pub fn validate(&self, builtin: bool) -> Result<()> {
+    pub fn validate(&self, external_worker: bool) -> Result<()> {
         let m = &self.manifest;
         ensure_name(&m.name)?;
         Version::parse(&m.version)?;
@@ -215,7 +234,7 @@ impl Archive {
                             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.'))
                 })
                 || native.binaries.keys().ne(self.executables.keys())
-                || (self.executables.is_empty() != builtin)
+                || (self.executables.is_empty() != external_worker)
             {
                 return Err(
                     format!("invalid native methods, targets or protocol for {}", m.name).into(),

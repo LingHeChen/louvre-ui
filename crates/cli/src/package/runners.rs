@@ -3,21 +3,19 @@
 use crate::{
     Result,
     native::{Images, Program},
+    optimize::{Mode, Plan},
 };
-use sha2::{Digest, Sha256};
-use std::io::{self, Read};
+mod archive;
+use archive::Archive;
 
 #[cfg(louvre_runners)]
 const ARCHIVE: Option<&[u8]> = Some(include_bytes!(env!("LOUVRE_RUNTIME_ARCHIVE")));
 #[cfg(not(louvre_runners))]
 const ARCHIVE: Option<&[u8]> = None;
-const COUNT: usize = 4;
-const ENTRY: usize = 8 + 32;
-const START: usize = 6 + ENTRY * COUNT;
-const LIMIT: u64 = 128 * 1024 * 1024;
+pub(super) const LIMIT: u64 = 128 * 1024 * 1024;
 
 // Keep in sync with the four combinations checked by build_runtimes.py.
-fn profile(images: &Images) -> Result<usize> {
+fn services(images: &Images) -> Result<usize> {
     let mut selection = 0;
     for image in images.values() {
         if let Program::Service(name) = &image.program {
@@ -31,96 +29,187 @@ fn profile(images: &Images) -> Result<usize> {
     Ok(selection)
 }
 
+fn service_enabled(name: &str) -> bool {
+    [
+        ("http", cfg!(feature = "net-http")),
+        ("ws", cfg!(feature = "net-ws")),
+        ("sse", cfg!(feature = "net-sse")),
+        ("tcp", cfg!(feature = "net-tcp")),
+        ("udp", cfg!(feature = "net-udp")),
+        ("tray", cfg!(feature = "tray")),
+    ]
+    .iter()
+    .any(|(protocol, enabled)| name == *protocol && *enabled)
+}
+
 pub(super) fn validate(images: &Images) -> Result<()> {
-    let active =
-        usize::from(cfg!(feature = "tray")) | (usize::from(cfg!(feature = "network")) << 1);
-    let needed = profile(images)?;
-    if needed & !active != 0 || (option_env!("LOUVRE_TEMPLATE").is_some() && needed != active) {
+    let active = usize::from(cfg!(feature = "tray")) | (usize::from(cfg!(louvre_network)) << 1);
+    let needed = services(images)?;
+    for (key, image) in images {
+        if let Program::Service(name) = &image.program
+            && !service_enabled(name)
+        {
+            return Err(format!("unavailable native service {name}").into());
+        }
+        if let Program::InProcess(name) = &image.program
+            && (name != key || !crate::native::inline_available(name))
+        {
+            return Err(format!("unavailable in-process worker {key}").into());
+        }
+        if let Program::Linked(name) = &image.program
+            && (crate::linked::find(name).is_none() || name != key)
+        {
+            return Err(format!("unavailable linked worker {key}").into());
+        }
+    }
+    if needed & !active != 0 || (cfg!(louvre_template) && needed != active) {
         return Err("native packages do not match this runtime image".into());
     }
     Ok(())
 }
 
-pub(super) fn resolve(images: &Images) -> Result<Vec<u8>> {
-    if let Some(archive) = ARCHIVE {
-        unpack(archive, profile(images)?)
+// The extra LVRT3 entries have the same SDK as core, with no optional
+// renderers. Never grant an embedded worker by matching a package name
+// alone. A missing variant always selects the ordinary full UI template.
+const COMPACT: [(usize, &str, &[&str]); 4] = [
+    (8, "compact", &[]),
+    (9, "compact+regex", &["regex"]),
+    (10, "compact+sqlite", &["sqlite"]),
+    (11, "compact+regex+sqlite", &["regex", "sqlite"]),
+];
+
+fn compact_choice(plan: &Plan, count: usize) -> Option<(usize, &'static str)> {
+    if plan.mode != Mode::Auto
+        || !plan.capabilities.is_empty()
+        || !plan.renderers.is_empty()
+        || !plan.plugins.is_empty()
+        || plan.packages.len() != plan.native.len()
+        || plan.app.fallback.is_some()
+    {
+        return None;
+    }
+    COMPACT.into_iter().find_map(|(index, label, names)| {
+        let exact = names.len() == plan.native.len()
+            && names.iter().all(|name| {
+                matches!(plan.native.get(*name).map(|i| &i.program),
+                Some(Program::Bundled(key)) if key == *name)
+            });
+        (exact && index < count).then_some((index, label))
+    })
+}
+
+pub(crate) fn compact_core(plan: &Plan) -> Result<Option<(usize, &'static str)>> {
+    let Some(bytes) = ARCHIVE else {
+        return Ok(None);
+    };
+    Ok(compact_choice(plan, Archive::parse(bytes)?.count()))
+}
+
+pub(super) fn template(plan: &Plan) -> &'static str {
+    plan.compact
+        .map_or_else(|| plan.profile(), |(_, name)| name)
+}
+
+fn selection(archive: &Archive, plan: &Plan) -> Result<usize> {
+    if let Some((slot, _)) = plan.compact {
+        return Ok(slot);
+    }
+    let index = match plan.profile() {
+        "core" => 4,
+        "light" => 5,
+        "files" => 6,
+        "http" => 7,
+        _ => return services(&plan.native),
+    };
+    if index < archive.count() {
+        Ok(index)
     } else {
-        // A source checkout can still build a working application without
-        // preparing release templates. It uses the same version's local CLI.
+        services(&plan.native)
+    }
+}
+
+pub(super) fn length(plan: &crate::optimize::Plan) -> Result<Option<usize>> {
+    if plan.mode.custom() {
+        return Ok(None);
+    }
+    if let Some(bytes) = ARCHIVE {
+        let archive = Archive::parse(bytes)?;
+        Ok(Some(archive.length(selection(&archive, plan)?)?))
+    } else {
+        Ok(Some(usize::try_from(
+            std::env::current_exe()?.metadata()?.len(),
+        )?))
+    }
+}
+
+pub(super) fn resolve(plan: &crate::optimize::Plan) -> Result<Vec<u8>> {
+    if plan.mode.custom() {
+        return super::specialize::compile(plan);
+    }
+    if let Some(bytes) = ARCHIVE {
+        let archive = Archive::parse(bytes)?;
+        archive.read(selection(&archive, plan)?)
+    } else {
         Ok(std::fs::read(std::env::current_exe()?)?)
     }
 }
 
-fn unpack(archive: &[u8], selection: usize) -> Result<Vec<u8>> {
-    if !archive.starts_with(b"LVRT1") || archive.len() <= START || selection >= COUNT {
-        return Err("invalid runtime image index".into());
-    }
-    let mut offset = 0;
-    let mut length = 0;
-    let mut digest = &[][..];
-    for (index, entry) in archive[6..START].chunks_exact(ENTRY).enumerate() {
-        let size = u64::from_le_bytes(entry[..8].try_into()?);
-        if !(1..=LIMIT).contains(&size) {
-            return Err("invalid runtime image size".into());
+#[test]
+fn release_images_are_distinct_and_readable() -> Result<()> {
+    use sha2::{Digest, Sha256};
+    if let Some(bytes) = ARCHIVE {
+        let archive = Archive::parse(bytes)?;
+        let mut hashes = std::collections::BTreeSet::new();
+        for i in 0..archive.count() {
+            let data = archive.unpack(i, false)?;
+            assert_eq!(archive.length(i)?, data.len());
+            assert!(hashes.insert(Sha256::digest(data)));
         }
-        if index == selection {
-            length = size;
-            digest = &entry[8..];
-            break;
-        }
-        offset += size;
     }
-    let body = &archive[START..];
-    let mut decoder: Box<dyn Read + '_> = match archive[5] {
-        0 => Box::new(flate2::read::ZlibDecoder::new(body)),
-        1 => Box::new(ruzstd::decoding::StreamingDecoder::new(body)?),
-        _ => return Err("unsupported runtime compression".into()),
-    };
-    if io::copy(&mut decoder.by_ref().take(offset), &mut io::sink())? != offset {
-        return Err("truncated runtime archive".into());
-    }
-    let mut result = vec![0; length as usize];
-    decoder.read_exact(&mut result)?;
-    if &Sha256::digest(&result)[..] != digest {
-        return Err("runtime image checksum mismatch".into());
-    }
-    Ok(result)
+    Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Write;
-    #[test]
-    fn selected_image_is_verified_before_packaging() -> Result<()> {
-        let mut archive = b"LVRT1\x00".to_vec();
-        let mut encoder = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::fast());
-        for size in 1..=4u64 {
-            let data = vec![size as u8; size as usize];
-            archive.extend_from_slice(&size.to_le_bytes());
-            archive.extend_from_slice(&Sha256::digest(&data));
-            encoder.write_all(&data)?;
+#[test]
+fn compact_core_requires_an_exact_approved_worker_set_and_all_renderers_accounted_for() -> Result<()>
+{
+    use crate::{Project, native::Image};
+    let root = tempfile::tempdir()?;
+    let source = root.path().join("main.luau");
+    std::fs::write(&source, "return require('ui').Text{'hello'}")?;
+    let project = Project::read(&source, false)?;
+    for (index, label, names) in COMPACT {
+        let mut plan = Plan::new(&project, Mode::Auto)?;
+        // Simulate both an older archive and a release with every variant.
+        plan.renderers.clear();
+        for &key in names {
+            plan.packages.insert(key.into());
+            plan.native.insert(
+                key.into(),
+                Image {
+                    program: Program::Bundled(key.into()),
+                    methods: Default::default(),
+                    approval: None,
+                },
+            );
         }
-        archive.extend_from_slice(&encoder.finish()?);
-        for i in 0..4 {
-            assert_eq!(unpack(&archive, i)?, vec![i as u8 + 1; i + 1]);
+        assert_eq!(compact_choice(&plan, index), None);
+        plan.compact = compact_choice(&plan, 12);
+        assert_eq!(plan.compact, Some((index, label)));
+        assert_eq!(template(&plan), label);
+        assert_eq!(plan.linked(), names.iter().copied().collect());
+        plan.renderers.insert("grid");
+        assert!(compact_choice(&plan, 12).is_none());
+        plan.renderers.clear();
+        plan.capabilities.insert("env".into());
+        assert!(compact_choice(&plan, 12).is_none());
+        plan.capabilities.clear();
+        plan.packages.insert("json".into());
+        assert!(compact_choice(&plan, 12).is_none());
+        plan.packages.remove("json");
+        if let Some(image) = plan.native.values_mut().next() {
+            image.program = Program::External("AA==".into());
+            assert!(compact_choice(&plan, 12).is_none());
         }
-        archive[6 + ENTRY + 8] ^= 1;
-        assert!(unpack(&archive, 1).is_err());
-        assert!(unpack(&archive[..START], 0).is_err());
-        assert!(unpack(&archive, 4).is_err());
-        Ok(())
     }
-
-    #[test]
-    fn release_images_are_distinct_and_readable() -> Result<()> {
-        if let Some(archive) = ARCHIVE {
-            let mut hashes = std::collections::BTreeSet::new();
-            for i in 0..COUNT {
-                let bytes = unpack(archive, i)?;
-                assert!(hashes.insert(Sha256::digest(bytes)));
-            }
-        }
-        Ok(())
-    }
+    Ok(())
 }

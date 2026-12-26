@@ -49,6 +49,7 @@ impl Geometry {
             map.insert(id.to_owned(), bounds);
         }
     }
+    #[cfg(louvre_cap = "grid")]
     pub(super) fn record_row(
         &self,
         id: &str,

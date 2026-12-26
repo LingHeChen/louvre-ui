@@ -6,15 +6,15 @@
 
 ## 创建第一个插件
 
-将下载的 CLI 放入 PATH 后，在解压目录或仓库根目录运行。脚手架需要空闲的目录名，已有目录不会被覆盖。
+将新版 CLI 放入 PATH 后（已发布的 v0.4.0 使用 `louvre-ui`），在解压目录或仓库根目录运行。脚手架需要空闲的目录名，已有目录不会被覆盖。
 
 ```sh
-louvre-ui new my-app
-louvre-ui new notes --plugin
-louvre-ui check notes
-louvre-ui plugin add notes --project my-app
-louvre-ui plugin list --project my-app
-louvre-ui dev my-app
+louvre new my-app
+louvre new notes --plugin
+louvre check notes
+louvre plugin add notes --project my-app
+louvre plugin list --project my-app
+louvre dev my-app
 ```
 
 `notes` 贡献一个面板，挂载半秒后显示“已加载”。点击“试一下”会更新面板文字。修改 `my-app/plugins/notes/src/main.luau` 可以热更新。安装时复制了清单和源码并生成 SDK 类型文件，原来的 `notes/` 和应用里的副本各自独立。
@@ -22,11 +22,11 @@ louvre-ui dev my-app
 把下面几条命令放在同一目录下的另一个终端中执行，可以在窗口里观察插件消失和重新出现。省略 `--project` 时使用当前目录。
 
 ```sh
-louvre-ui plugin disable notes --project my-app
-louvre-ui plugin enable notes --project my-app
-louvre-ui plugin remove notes --project my-app
-louvre-ui plugin add my-app/plugins/notes --project my-app
-louvre-ui check my-app --types
+louvre plugin disable notes --project my-app
+louvre plugin enable notes --project my-app
+louvre plugin remove notes --project my-app
+louvre plugin add my-app/plugins/notes --project my-app
+louvre check my-app --types
 ```
 
 `disable` 保留授权，`remove` 解除注册并移除授权，两者都保留插件源码。已有目录中的清单或源码与待安装版本不同时，`add` 会拒绝覆盖。重新注册现有副本即可保留改动。最后一条命令需要 `luau-analyze`，参见[开发工具](DEVELOPMENT.md)。
@@ -66,19 +66,19 @@ louvre-ui check my-app --types
 
 ## 实际授权与撤销
 
-下面在另一个新项目里演示安装顺序、授权和撤销。默认应用只提供插槽，未发布正文，所以初始统计为零。完整体验可运行 `louvre-ui dev examples/workbench`。
+下面在另一个新项目里演示安装顺序、授权和撤销。默认应用只提供插槽，未发布正文，所以初始统计为零。完整体验可运行 `louvre dev examples/workbench`。
 
 ```sh
-louvre-ui new grants
-louvre-ui plugin add examples/workbench/plugins/statistics --project grants \
+louvre new grants
+louvre plugin add examples/workbench/plugins/statistics --project grants \
     --grant workspace.text.read --grant workspace.text.changed --grant workspace.result.write
-louvre-ui plugin add examples/workbench/plugins/goal --project grants \
+louvre plugin add examples/workbench/plugins/goal --project grants \
     --grant workspace.result.read --grant workspace.result.changed
-louvre-ui plugin list --project grants
-louvre-ui plugin revoke goal workspace.result.read --project grants
-louvre-ui plugin grant goal workspace.result.read --project grants
-louvre-ui plugin enable goal --project grants
-louvre-ui check grants
+louvre plugin list --project grants
+louvre plugin revoke goal workspace.result.read --project grants
+louvre plugin grant goal workspace.result.read --project grants
+louvre plugin enable goal --project grants
+louvre check grants
 ```
 
 撤销权限会同时停用该插件。重新授权后需要显式启用。若要停用、撤权或移除 `statistics`，先停用依赖它的 `goal`。CLI 会在写入授权表前检查候选应用、启动首帧、轮询和清理，验证失败时保留原表。修改成功后以临时文件替换授权表。开发窗口异步加载新方案，注意查看窗口中的报错。若热更新失败，上一个成功版本会继续运行，包含其原有权限。需要立即终止插件时应关闭对应窗口。

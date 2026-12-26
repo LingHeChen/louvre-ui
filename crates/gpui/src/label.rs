@@ -9,6 +9,7 @@ use std::collections::VecDeque;
 
 #[derive(Clone, Default)]
 pub(super) struct Cache {
+    #[cfg(louvre_cap = "grid")]
     pub(super) cells: table::TextCache,
     // Move small pointers on LRU hits rather than shifting whole text styles.
     paragraphs: Rc<RefCell<VecDeque<Box<Entry>>>>,

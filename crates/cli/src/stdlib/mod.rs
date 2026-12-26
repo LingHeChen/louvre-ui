@@ -4,7 +4,7 @@ mod config;
 mod data;
 mod desktop;
 mod files;
-#[cfg(feature = "network")]
+#[cfg(louvre_network)]
 mod network;
 mod process;
 mod system;
@@ -35,51 +35,59 @@ impl Settings {
     }
 }
 
+pub(crate) fn library_sources() -> &'static [(&'static str, &'static str)] {
+    macro_rules! collect {
+        ($($name:literal),+ $(,)?) => {
+            &[$(($name,include_str!(concat!("luau/",$name,".luau")))),+]
+        }
+    }
+    crate::optimize::caps::libraries!(collect)
+}
+
 pub(crate) fn configure(mut host: Host, settings: &Settings, pool: &Pool) -> Result<Host> {
     macro_rules! libraries {
         ($($name:literal),+ $(,)?)=> {
-            $(host.register_library($name,include_str!(concat!("luau/",$name,".luau")))?;)+
+            $(if cfg!(louvre_cap = $name) {
+                host.register_library($name, include_str!(concat!("luau/",$name,".luau")))?;
+            })+
         }
     }
-    libraries!(
-        "env",
-        "app",
-        "dirs",
-        "path",
-        "fs",
-        "process",
-        "time",
-        "log",
-        "system",
-        "toml",
-        "base64",
-        "url",
-        "uuid",
-        "store",
-        "collection",
-        "i18n",
-        "desktop",
-        "window",
-        "clipboard",
-        "dialog",
-        "screen",
-        "shell",
-        "notification",
-        "shortcut",
-        "menu"
-    );
+    crate::optimize::caps::libraries!(libraries);
     let live = pool.data_dir().is_some();
-    let env = settings.environment(live);
-    host.register("std.env", move |_: ()| Ok(env.clone()))?;
-    let app = json!({"name":settings.name,"version":settings.version,"identifier":settings.identifier,
+    if cfg!(louvre_cap = "env") {
+        let env = settings.environment(live);
+        host.register("std.env", move |_: ()| Ok(env.clone()))?;
+    }
+    if cfg!(louvre_cap = "app") {
+        let app = json!({"name":settings.name,"version":settings.version,"identifier":settings.identifier,
         "louvreVersion":env!("CARGO_PKG_VERSION")});
-    host.register("std.app", move |_: ()| Ok(app.clone()))?;
-    let storage = Arc::new(files::Storage::new(settings, pool.data_dir())?);
-    files::install(&mut host, storage.clone())?;
-    #[cfg(feature = "network")]
-    network::install(&mut host, settings, pool, storage.clone(), live)?;
-    desktop::install(&mut host, settings, pool, storage.clone())?;
-    process::install(&mut host, settings, storage, live)?;
+        host.register("std.app", move |_: ()| Ok(app.clone()))?;
+    }
+    if cfg!(any(
+        louvre_network,
+        louvre_cap = "fs",
+        louvre_cap = "dirs",
+        louvre_cap = "store",
+        louvre_cap = "process",
+        louvre_cap = "app",
+        louvre_cap = "notification",
+        louvre_cap = "desktop"
+    )) {
+        let storage = Arc::new(files::Storage::new(settings, pool.data_dir())?);
+        files::install(&mut host, storage.clone())?;
+        #[cfg(louvre_network)]
+        network::install(&mut host, settings, pool, storage.clone(), live)?;
+        if cfg!(any(
+            louvre_cap = "app",
+            louvre_cap = "notification",
+            louvre_cap = "desktop"
+        )) {
+            desktop::install(&mut host, settings, pool, storage.clone())?;
+        }
+        if cfg!(louvre_cap = "process") {
+            process::install(&mut host, settings, storage, live)?;
+        }
+    }
     system::install(&mut host)?;
     data::install(&mut host)?;
     Ok(host)

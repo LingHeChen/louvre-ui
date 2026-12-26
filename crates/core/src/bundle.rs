@@ -87,6 +87,18 @@ impl Bundle {
         &self.imports
     }
 
+    /// Resolve a literal import to its canonical in-bundle path using the
+    /// same package boundaries as the VM. SDK and missing imports have no file.
+    pub fn source_import(&self, origin: &str, name: &str) -> Option<&str> {
+        if !self.files.contains_key(origin) || name.starts_with("@sdk/") {
+            return None;
+        }
+        let key = imported(&self.imports, origin, name).ok()?;
+        self.files
+            .get_key_value(&key)
+            .map(|(path, _)| path.as_str())
+    }
+
     pub fn single(code: impl Into<String>) -> Result<Self> {
         Self::new("app.luau", [("app.luau".into(), code.into())])
     }
@@ -122,16 +134,29 @@ impl Bundle {
         if self.compiled.is_some() {
             return Err(Error::new("bundle already compiled"));
         }
-        let compiler = mlua::chunk::Compiler::new();
         self.files
-            .iter()
-            .map(|(name, src)| {
-                let bytes = compiler
-                    .compile(src.trim_start_matches('\u{feff}'))
-                    .map_err(|error| self.diagnostic(format!("{name}: {error}")))?;
-                Ok((name.clone(), bytes))
+            .keys()
+            .map(|name| {
+                self.compile_native_file(name)
+                    .map(|bytes| (name.clone(), bytes))
             })
             .collect()
+    }
+
+    /// Compile one source with the same settings and diagnostic context as
+    /// the full bundle. Used by the packaging tool's incremental compiler.
+    #[cfg(feature = "native-package")]
+    pub fn compile_native_file(&self, name: &str) -> Result<Vec<u8>> {
+        if self.compiled.is_some() {
+            return Err(Error::new("bundle already compiled"));
+        }
+        let source = self
+            .files
+            .get(name)
+            .ok_or_else(|| Error::new(format!("missing source: {name}")))?;
+        mlua::chunk::Compiler::new()
+            .compile(source.trim_start_matches('\u{feff}'))
+            .map_err(|error| self.diagnostic(format!("{name}: {error}")))
     }
 
     /// For the native application's own build output only. Luau bytecode

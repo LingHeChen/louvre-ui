@@ -121,7 +121,7 @@ impl Bindings {
             return Err(error("too many active bindings"));
         }
         match text(req, "op")? {
-            "shortcut.register" => {
+            "shortcut.register" if cfg!(louvre_cap = "shortcut") => {
                 let chord = text(req, "chord")?;
                 if req["global"].as_bool() == Some(true) {
                     routes();
@@ -160,7 +160,7 @@ impl Bindings {
                 let icon = tray::Tray::new(&key, req, handle)?;
                 self.icons.insert(key, icon);
             }
-            "menu.set" => {
+            "menu.set" if cfg!(louvre_cap = "menu") => {
                 let mut bar = bar::Bar::parse(req, key)?;
                 // Windows can have only one subclass for this menu library.
                 self.menu = None;
@@ -168,10 +168,10 @@ impl Bindings {
                 self.menu = Some(bar);
                 cx.notify()
             }
-            "menu.context" => {
+            "menu.context" if cfg!(louvre_cap = "menu") => {
                 self.context = Some(Menu::read(req, key)?);
             }
-            "menu.popup" => {
+            "menu.popup" if cfg!(louvre_cap = "menu") => {
                 let menu = Menu::read(req, key)?;
                 if let Some(old) = self.popup.take() {
                     old.dismiss(handle);

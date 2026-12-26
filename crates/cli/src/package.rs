@@ -1,5 +1,6 @@
 //! Build on the target OS using a version-matched precompiled runner.
 //! Build outputs never need Cargo, a source tree, or an installed CLI.
+use crate::optimize::{Mode, Plan};
 use crate::{Project, Result, fail, inspect, project};
 use louvre_gpui::Desktop;
 use payload::Payload;
@@ -14,6 +15,10 @@ use std::{
 mod payload;
 mod platform;
 mod runners;
+pub(crate) use runners::compact_core;
+mod specialize;
+#[cfg(test)]
+pub(crate) use specialize::unpack_test_sources;
 #[cfg(test)]
 mod tests;
 
@@ -40,6 +45,9 @@ struct Options {
     format: Option<String>,
     assets: Vec<String>,
     force: bool,
+    optimize: Option<Mode>,
+    links: Vec<String>,
+    in_process: Vec<String>,
 }
 
 fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options> {
@@ -58,6 +66,16 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options> {
             "--format" if opts.format.is_none() => opts.format = Some(value()?),
             "--asset" => opts.assets.push(value()?),
             "--force" if !opts.force => opts.force = true,
+            "--link-native" => opts.links.push(value()?),
+            "--in-process" => opts.in_process.push(value()?),
+            s if s.starts_with("--in-process=") => opts.in_process.push(s[13..].to_owned()),
+            s if s.starts_with("--link-native=") => opts.links.push(s[14..].to_owned()),
+            "--optimize" if opts.optimize.is_none() => {
+                opts.optimize = Some(Mode::parse(&value()?)?)
+            }
+            s if s.starts_with("--optimize=") && opts.optimize.is_none() => {
+                opts.optimize = Some(Mode::parse(&s[11..])?)
+            }
             s if !s.starts_with('-') && opts.input.is_none() => opts.input = Some(arg.into()),
             _ => return Err(format!("unexpected build argument: {key}").into()),
         }
@@ -132,6 +150,35 @@ impl Metadata {
     }
 }
 
+pub(crate) fn measure(input: &Path, project: &Project, plan: &Plan) -> Result<serde_json::Value> {
+    let base = if project.single {
+        input.parent().ok_or("missing source folder")?
+    } else {
+        input
+    };
+    let payload = Payload::from_plan(
+        project,
+        plan,
+        Metadata::new(input, project, None)?,
+        base,
+        &project.package.assets,
+    )?;
+    let runner = runners::length(plan)?;
+    let mut output = payload.breakdown(&plan.cache)?;
+    output["runner_bytes"] = serde_json::json!(runner);
+    if cfg!(louvre_runners) && !plan.mode.custom() {
+        output["template"] = serde_json::json!(runners::template(plan));
+    }
+    output["runner_source"] = serde_json::json!(if plan.mode.custom() {
+        "cargo"
+    } else if cfg!(louvre_runners) {
+        "prebuilt"
+    } else {
+        "development-cli"
+    });
+    Ok(output)
+}
+
 pub fn build(args: impl Iterator<Item = OsString>) -> Result<()> {
     let opts = parse(args)?;
     let input = std::path::absolute(opts.input.unwrap_or_else(|| ".".into()))?;
@@ -141,10 +188,9 @@ pub fn build(args: impl Iterator<Item = OsString>) -> Result<()> {
         &input
     };
     let mut project = Project::read(&input, false)?;
-    project.check(&input, false)?;
     let info = Metadata::new(&input, &project, opts.name)?;
-    let mut assets = std::mem::take(&mut project.package.assets);
-    assets.extend(opts.assets);
+    project.package.assets.extend(opts.assets);
+    let assets = &project.package.assets;
     let format = platform::format(opts.format.as_deref(), opts.out.as_deref())?;
     let suffix = if format == "bin" {
         String::new()
@@ -171,13 +217,41 @@ pub fn build(args: impl Iterator<Item = OsString>) -> Result<()> {
         ));
     }
 
-    let payload = Payload::build(&project, info, base, &assets)?;
-    let bytes = payload.encode()?;
+    let mut plan = Plan::new(&project, opts.optimize.unwrap_or_default())?
+        .with_links(&input, &opts.links)?
+        .with_in_process(&opts.in_process)?;
+    for why in plan.warnings() {
+        eprintln!("Keeping full bundle: {why}");
+    }
+    let mut payload = Payload::from_plan(&project, &plan, info, base, assets)?;
+    let (mut bytes, _) = payload.encoded(&plan.cache)?;
     // Round trip the bytecode and the resolved grant plan before publishing.
     let loaded = Payload::read(&mut Cursor::new(&bytes))?.ok_or("invalid build")?;
-    let (mut runtime, images) = loaded.into_app()?;
+    let (mut runtime, images) = loaded.preview(&plan)?;
     Desktop::new().with_images(images)?;
     runtime.poll()?;
+    if plan.mode.custom() || plan.compact.is_some() {
+        let mut missing = None;
+        runtime.frame().root.walk(&mut |node| {
+            if let Some(cap) = crate::optimize::renderer(&node.kind)
+                && !plan.renderers.contains(cap)
+            {
+                missing = Some(cap);
+            }
+        });
+        if let Some(cap) = missing {
+            if plan.compact.take().is_none() {
+                return Err(format!("dynamic UI requires {cap:?}, add it to package.keep-renderers or use --optimize=auto").into());
+            }
+            // A raw node can come from data rather than a Luau constructor.
+            // Widen both UI and worker delivery without running user code twice.
+            eprintln!("Dynamic UI requires {cap:?}, using the full core template");
+            plan.renderers.extend(crate::optimize::caps::RENDERERS);
+            payload = Payload::from_plan(&project, &plan, payload.metadata, base, assets)?;
+            bytes = payload.encoded(&plan.cache)?.0;
+            Payload::read(&mut Cursor::new(&bytes))?.ok_or("invalid full core build")?;
+        }
+    }
     let nodes = runtime.frame().stats.nodes;
     runtime.unmount()?;
 
@@ -186,8 +260,11 @@ pub fn build(args: impl Iterator<Item = OsString>) -> Result<()> {
         .prefix(".louvre-")
         .tempdir_in(dir)?;
     let staged = stage.path().join(filename);
-    let runner = runners::resolve(&project.installed.native)?;
+    let runner = runners::resolve(&plan)?;
     platform::write(&staged, format, &payload.metadata, &bytes, &runner)?;
+    if plan.mode.custom() {
+        platform::verify(&staged, format, &payload.metadata)?;
+    }
     if let Ok(attr) = out.symlink_metadata() {
         if !opts.force || attr.is_symlink() || !platform::replaceable(&out, format)? {
             return Err(fail(
@@ -216,6 +293,16 @@ pub fn build(args: impl Iterator<Item = OsString>) -> Result<()> {
         out.display(),
         project.plugins.order().len(),
         assets.len()
+    );
+    println!(
+        "{} runtime · {} B runner · {} B payload · {} files · {} packages · {} linked workers ({} in-process)",
+        runners::template(&plan),
+        runner.len(),
+        bytes.len(),
+        plan.app.bundle.files().len(),
+        plan.packages.len(),
+        plan.linked().len(),
+        plan.in_process.len()
     );
     Ok(())
 }

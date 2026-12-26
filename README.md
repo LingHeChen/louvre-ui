@@ -1,17 +1,19 @@
 # Louvre UI
 
-用 Luau 写原生桌面界面，保存脚本后预览变化。Louvre UI 的预编译 CLI 内置 Luau 和 GPUI，运行、调试、打包都无需安装 Rust、Node.js 或 Luau 解释器。需要接入本地引擎时，可以在 Rust 宿主中注册数据、系统能力和后台任务。
+用 Luau 写原生桌面界面，保存脚本后预览变化。Louvre UI 的预编译 CLI 内置 Luau 和 GPUI，运行、调试和默认打包无需安装 Rust、Node.js 或 Luau 解释器。需要接入本地引擎时，可以在 Rust 宿主中注册数据、系统能力和后台任务。
 
-[下载 v0.4.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) · [CLI 手册](docs/CLI.md) · [标准库与权限](docs/STANDARD-LIBRARY.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
+[下载 v0.4.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) · [CLI 手册](docs/CLI.md) · [按需打包与包体分析](docs/OPTIMIZATION.md) · [标准库与权限](docs/STANDARD-LIBRARY.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
 
 ## 两分钟打开一个窗口
 
-在 GitHub Releases 选择对应的系统和 CPU，解压下载包。macOS 和 Linux 在解压目录运行下面的命令。Windows PowerShell 把 `./louvre-ui` 换成 `.\louvre-ui.exe`。
+本文使用开发版主命令 `louvre`。新版也提供 `louvre-ui` 兼容入口，解压后请将两个文件放在一起。macOS 和 Linux 在解压目录运行以下命令，Windows PowerShell 把 `./louvre` 换成 `.\louvre.exe`。
+
+**已发布的 v0.4.0** 只有 `louvre-ui`，请配合压缩包内的示例使用 `louvre-ui install`。直接从 GitHub 安装包和下文的 `sync`、`lock`、`tree`、`analyze`、`--optimize` 需要[新版 CLI](docs/DEVELOPMENT.md#可选的源码安装)。
 
 ```sh
-./louvre-ui --version
-./louvre-ui help stdlib
-./louvre-ui dev examples/hello.luau
+./louvre --version
+./louvre help stdlib
+./louvre dev examples/hello.luau
 ```
 
 点击几次按钮，修改 [hello.luau](examples/hello.luau) 的按钮文案并保存。计数会保留。保存的代码有错时，窗口继续显示上一个有效界面和错误提示。修复后自动恢复。用 ⌘/Ctrl + Shift + I 打开原生检查器。
@@ -19,53 +21,95 @@
 关闭窗口后，试试打包独立应用。
 
 ```sh
-./louvre-ui build examples/hello.luau
+./louvre build examples/hello.luau
 ```
 
 成品在 `examples/dist/`。macOS 生成 `hello.app`，Windows 生成 `hello.exe`，Linux 生成 `hello`。程序包含当前平台的运行时与 Luau 字节码，可以单独移动和启动。详细平台要求、签名状态和 DMG 命令见[打包说明](docs/CLI.md#打包与分发)。
 
+## 查看包体和精简应用
+
+开发版默认从程序入口追踪 Luau 依赖，裁剪未使用的模块、可安全删除的函数及原生扩展。用[票据核对](examples/optimizer)试一下。这个项目声明 5 个依赖，只需要 SQLite 和正则就能完成核对。
+
+```sh
+./louvre sync examples/optimizer --locked --offline
+./louvre analyze examples/optimizer
+./louvre build examples/optimizer --name Receipts-Fast
+# 已安装 Rust 和本机桌面开发工具时可进一步精简
+./louvre build examples/optimizer --optimize=size --name Receipts-Small
+./louvre build examples/optimizer --optimize=speed --in-process sqlite --in-process regex --name Receipts-Inline
+```
+
+普通构建从 12 个预编译模板中选择。只用基础控件时，纯界面、仅正则、仅 SQLite 和两者同时使用都可以直接交付，无需 Rust。`size` 优先缩小体积，`speed` 优先执行效率，两者都需要本机 Rust 工具链。默认原生扩展按需启动独立进程，`--in-process` 只允许内置 SQLite 和正则。
+
+用 `louvre analyze --json` 检查依赖来源、保留的控件、完整保留原因和缓存命中数，`--optimize=none` 可生成全量对照。用 `louvre cache stats` 查看缓存。动态导入、插件、扩展和实测方法见[按需打包与包体分析](docs/OPTIMIZATION.md)。
+
 ## 体验异步任务、桌面窗口和 HTTP
 
 ```sh
-./louvre-ui dev examples/async.luau
-./louvre-ui dev examples/desktop
-./louvre-ui install examples/network --locked --offline
-./louvre-ui dev examples/network
+./louvre dev examples/async.luau
+./louvre dev examples/desktop
+./louvre sync examples/network --locked --offline
+./louvre dev examples/network
 ```
 
 每次关闭窗口后再运行下一条命令。[并行加载](examples/async.luau) 演示全局 `async` 和 `await` 以及 `task.all`。[纸笺](examples/desktop) 支持文件选择、草稿、右键菜单和跨窗口预览。[网络示例](examples/network) 可在运行时发起和取消 HTTPS 请求。
 
-在自己的项目中，`require("env")`、`require("state")`、`require("fs")` 等 31 个模块可以直接使用，另有 10 个库按需添加。例如 `louvre-ui add http --native --offline` 后在 `[permissions].network` 声明目标。独立应用按依赖选择运行时。详见[标准库手册](docs/STANDARD-LIBRARY.md)。
+在自己的项目中，`require("env")`、`require("state")`、`require("fs")` 等 31 个模块可以直接使用，另有 10 个库按需添加。例如 `louvre add http --native --offline` 后在 `[permissions].network` 声明目标。独立应用默认按入口可达的依赖选择运行时。详见[标准库手册](docs/STANDARD-LIBRARY.md)。
 
 ## 在订单应用里试用 Lua 和 Rust 包
 
 在解压目录中运行下面三条命令。查看订单后关闭窗口，再执行打包。全程可以断网。
 
 ```sh
-./louvre-ui install examples/package-lab --locked --offline
-./louvre-ui dev examples/package-lab
-./louvre-ui build examples/package-lab
+./louvre sync examples/package-lab --locked --offline
+./louvre dev examples/package-lab
+./louvre build examples/package-lab
 ```
 
 [春日花店](examples/package-lab/src/main.luau) 用原版 `rxi/json.lua` 读取订单，`rxi/classic` 创建对象，Rust `regex` 校验单号，`rusqlite` 统计 3 笔订单合计 412 元。成品位于 `examples/package-lab/dist/`。
 
-在自己的项目目录执行 `louvre-ui add json`、`louvre-ui add sqlite --native`，随后就可以用 `require("json")` 和 `require("sqlite")`。在[包管理手册](docs/PACKAGES.md)中还可以试用独立发布的 Rust CSV 扩展。外部原生程序拥有本机用户权限，安装前请核对来源与摘要。
+在自己的项目目录执行 `louvre add json`、`louvre add sqlite --native`，随后就可以用 `require("json")` 和 `require("sqlite")`。开发版 CLI 支持直接从 [GitHub 安装包](docs/PACKAGES.md#从-github-安装)。可用 `louvre help github` 检查当前 CLI 是否支持。[花店订单示例](examples/github-packages)混合使用预编译 CSV 扩展和 JSON 源码库。在自己的项目中，以下两条命令任选其一，都使用同一个 `require("csv")` 接口。
+
+```sh
+# 使用 GitHub Release 里的预编译包，无需 Rust
+louvre add csv --github LingHeChen/louvre-ui@v0.4.0 --native
+
+# 使用 GitHub 源码，通过本机 Cargo 编译
+louvre add github.com/LingHeChen/louvre-ui/extensions/csv@v0.4.0 --source --native
+```
+
+外部原生程序和 Cargo 构建脚本拥有本机用户权限，授权前请核对来源与摘要。这里的 `v0.4.0` 指依赖仓库的标签。已发布的 v0.4.0 CLI 仍可通过[索引安装](docs/PACKAGES.md#试用独立发布的-csv-扩展)。
+
+## 同步项目依赖
+
+将 `louvre.toml` 和 `louvre.lock` 一起提交，忽略 `.louvre/`。在项目目录选择相应命令。
+
+```sh
+louvre sync                    # 按清单安装，优先沿用兼容的锁定版本
+louvre lock                    # 只解析并写入锁文件，可先审查再安装
+louvre tree                    # 离线查看依赖来源、版本与安装模式
+louvre sync --locked           # 严格按锁文件恢复，适合 CI
+louvre sync --locked --offline # 已有缓存时禁止下载
+louvre update json             # 刷新指定包，省略包名刷新全部
+```
+
+新版用扁平的 `[[package]]` 记录依赖，详见[锁文件示例](docs/PACKAGES.md#锁文件格式)。`louvre install` 和 `louvre-ui install` 都可继续使用。
 
 ## 从单文件到完整项目
 
 把 CLI 所在目录加入 PATH 后，可以在任意目录执行下面的命令。`new` 接受尚未使用的文件名或目录名。
 
 ```sh
-louvre-ui new counter.luau
-louvre-ui run counter.luau
+louvre new counter.luau
+louvre run counter.luau
 
-louvre-ui new my-app
+louvre new my-app
 cd my-app
-louvre-ui check
-louvre-ui dev
+louvre check
+louvre dev
 ```
 
-新项目用 `louvre.toml` 配置入口、依赖、插件插槽、包名和自定义命令。`louvre-ui scripts` 列出命令，`louvre-ui run build` 执行名为 `build` 的脚本。旧项目可以继续读取 `ui.json`，也可以用 `louvre-ui migrate` 生成 TOML。
+新项目用 `louvre.toml` 配置入口、依赖、插件插槽、包名和自定义命令。`louvre scripts` 列出命令，`louvre run build` 执行名为 `build` 的脚本。旧项目可以继续读取 `ui.json`，也可以用 `louvre migrate` 生成 TOML。
 
 ```toml
 entry = "src/main.luau"
@@ -76,18 +120,18 @@ version = "1.0.0"
 identifier = "org.example.notes"
 
 [scripts]
-dev = "louvre-ui dev ."
-prebuild = "louvre-ui check ."
-build = "louvre-ui build ."
-tree = ["louvre-ui", "inspect", "."]
+dev = "louvre dev ."
+prebuild = "louvre check ."
+build = "louvre build ."
+tree = ["louvre", "inspect", "."]
 ```
 
-可用 `louvre-ui run tree -- --json` 透传参数。脚本可执行本机命令，请先审阅来自他人的 `[scripts]`。直接运行 `louvre-ui build` 只执行内置打包流程。
+这里的 `louvre run tree -- --json` 执行项目脚本，导出界面节点。`louvre tree --json` 查看包依赖。脚本可执行本机命令，请先审阅来自他人的 `[scripts]`。直接运行 `louvre build` 只执行内置打包流程。
 
 ## 体验带插件的写作台
 
 ```sh
-./louvre-ui dev examples/workbench
+./louvre dev examples/workbench
 ```
 
 编辑左侧正文，右侧统计插件会重新计算字符和段落，再通知进度插件。选择 300 字目标，把[进度插件](examples/workbench/plugins/goal/src/progress.luau)里的 `option(500)` 改成 `option(600)` 并保存。新按钮出现时，正文与 300 字目标仍会保留。示例文稿只保存在当前窗口内。
@@ -172,7 +216,7 @@ fn main() -> louvre_ui::Result<()> {
 只用核心包也可以运行[独立宿主示例](crates/core/examples/embedded.rs)。它通过 `Host::register` 暴露求和函数，向按钮发送事件，交给 Headless 和自定义文本渲染器处理，预期输出为 `42`。
 
 ```sh
-cargo run --locked -p louvre-ui --example embedded
+cargo run --locked -p louvre --example embedded
 ```
 
 ## 项目结构
@@ -205,10 +249,11 @@ cargo run --locked --release -p louvre-demos --bin benchmark -- 5
 
 - [应用开发与 API](docs/API.md) 覆盖事件、状态、控件、任务和后端约定。
 - [控件与原生交互](docs/CONTROLS.md) 介绍样式、表格、动画、编辑器与无障碍。
+- [打包优化实测](docs/OPTIMIZATION.md#一组实测结果) 对比默认打包、定制运行时、原生扩展和热更新，附复现命令和测量范围。
 - [P3–P5 验收记录](docs/VERIFICATION-P3-P5.md) 包含实际窗口、插件与权限验证、5 万条订单回归和可执行文件大小。
 - [P0–P2 验收记录](docs/VERIFICATION.md) 保留原先的控件、输入、布局和渲染基线。
 
-当前实现覆盖 P0–P5。插件从本地目录安装，各贡献运行在独立的进程内 Luau VM，适合由宿主管理和审核的扩展。轻办集成属于后续 P6。框架沿用了早期原型和轻办中的部分实现，构建与运行不依赖它们的仓库。
+插件从本地目录安装，各贡献运行在独立的进程内 Luau VM，适合由宿主管理和审核的扩展。框架沿用了早期原型和轻办中的部分实现，构建与运行不依赖它们的仓库。上面的 P0–P5 验收记录沿用控件和插件开发阶段的编号，打包优化另见实测文档。
 
 ## 许可证
 
