@@ -7,7 +7,7 @@ import re
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-SITE = Path(__file__).resolve().parents[1] / "site"
+SITE = Path(__file__).resolve().parents[1] / "target" / "site"
 
 
 def check(condition, message):
@@ -125,7 +125,46 @@ def check_browser(name):
                 wait.until(lambda _: find("#menu").is_displayed())
                 find("#menu").click()
                 check(fits() and find("#nav").is_displayed(), "Mobile navigation failed")
-                print(f"{name} {browser.capabilities['browserVersion']}: desktop and narrow layouts passed")
+                find('#nav a[href="docs/"]').click()
+                wait.until(lambda _: browser.current_url == url + "docs/")
+                wait.until(lambda _: find("[data-menu]").is_displayed())
+                check(fits() and find(".hero").is_displayed(), "Mobile docs navigation failed")
+                check(find("html").get_attribute("data-theme") == "dark", "Theme was lost on navigation")
+                find("[data-menu]").click()
+                wait.until(lambda _: find("#menu-panel").is_displayed())
+                find("#menu-panel .ai-link").click()
+                wait.until(lambda _: find("#picker").is_displayed())
+                check(fits(), "AI page overflow")
+                find(".picker-search input").send_keys("Button")
+                find('.options input[value="components/button"]').click()
+                check(find("#collect").is_enabled() and "1" in find("#selection").text,
+                      "Failed to select component Markdown")
+                find("#clear").click()
+                check(not find("#save").is_enabled(), "Selection did not clear")
+                browser.set_window_size(1366, 900)
+                wait.until(lambda _: find(".top-gallery").is_displayed())
+                find(".top-gallery").click()
+                wait.until(lambda _: find(".filters input").is_displayed())
+                find(".filters input").send_keys("ui.Button")
+                cards = browser.find_elements(By.CSS_SELECTOR, ".component-card")
+                check(len([c for c in cards if c.is_displayed() and "Button" in c.text]) == 1
+                      and sum(c.is_displayed() for c in cards) == 1, "Gallery filter")
+                find(".filters input").send_keys(Keys.CONTROL, "k", Keys.NULL)
+                wait.until(lambda _: find("#search input").is_displayed())
+                find("#search input").send_keys("ui.Button")
+                wait.until(lambda _: find("#results a").get_attribute("href") == url + "docs/components/button/")
+                find("#search input").send_keys(Keys.ENTER)
+                wait.until(lambda _: find(".stage img").get_property("naturalWidth"))
+                check(fits() and find(".md-link").get_attribute("href") == url + "docs/components/button.md",
+                      "Incorrect component page")
+                code = (SITE / "docs/examples/button.luau").read_text(encoding="utf-8").rstrip()
+                check(find(".language-luau").get_property("textContent") == code, "Changed component source")
+                find('[data-preview="web"]').click()
+                find(".mock button").click()
+                check("已收藏 1" in find(".mock output").text, "Component demo did not respond")
+                find('[data-preview="native"]').click()
+                check(find(".stage img").is_displayed(), "Native image did not return")
+                print(f"{name} {browser.capabilities['browserVersion']}: homepage and docs passed")
             finally:
                 server.shutdown()
 
@@ -134,6 +173,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", action="append", choices=("chrome", "firefox"), default=[])
     args = parser.parse_args()
+    check((SITE / "docs/index.html").is_file(), "First run python3 -B site/_docs/build.py")
     page = Page()
     page.feed((SITE / "index.html").read_text(encoding="utf-8"))
     page.close()
@@ -153,6 +193,8 @@ def main():
             check(url.fragment in page.ids, f"Broken reference: {reference}")
             continue
         file = SITE / url.path
+        if file.is_dir():
+            file = file / "index.html"
         check(file.resolve().is_relative_to(SITE) and file.is_file() and file.stat().st_size,
               f"Missing site asset: {reference}")
         if url.fragment:

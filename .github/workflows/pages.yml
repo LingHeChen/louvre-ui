@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'docs/*.md'
+      - 'crates/cli/sdk/**'
+      - 'extensions/**/*.luau'
+      - 'packages/**/*.luau'
+      - 'LICENSE'
       - 'scripts/check_site.py'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
@@ -20,26 +25,39 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check source examples, links and assets
+      - name: Build static HTML, Markdown and AI indexes
         run: |
           node --check site/site.js
+          node --check site/_docs/docs.js
+          python3 -m venv "$RUNNER_TEMP/site-test"
+          "$RUNNER_TEMP/site-test/bin/pip" install --disable-pip-version-check --only-binary=:all: -r site/_docs/requirements.txt selenium==4.38.0
+          "$RUNNER_TEMP/site-test/bin/python" -B site/_docs/build.py
           python3 -B scripts/check_site.py
+          python3 -B site/_docs/check.py
+      - name: Run downloadable Luau examples and Rust host tests
+        env:
+          RUSTUP_TOOLCHAIN: 1.97.0
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cargo build --locked -p louvre-cli --bin louvre --no-default-features
+          python3 -B site/_docs/check.py --cli target/debug/louvre
+          cargo test --locked --no-default-features --manifest-path site/_docs/host/Cargo.toml
       - name: Exercise downloads, examples and navigation in Chrome and Firefox
         env:
           SE_OFFLINE: 'true'
           SE_AVOID_STATS: 'true'
         run: |
-          python3 -m venv "$RUNNER_TEMP/site-test"
-          "$RUNNER_TEMP/site-test/bin/pip" install --disable-pip-version-check --only-binary=:all: selenium==4.38.0
           "$RUNNER_TEMP/site-test/bin/python" -B scripts/check_site.py --browser chrome --browser firefox
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: site
+          path: target/site
 
   deploy:
     needs: build

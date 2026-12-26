@@ -1,0 +1,5 @@
+entry = "src/main.luau"
+
+[package]
+name = "Gallery"
+assets = ["mark.svg"]
