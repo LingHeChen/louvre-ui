@@ -345,6 +345,26 @@ return require("ui").Text{"independent methods"}
         require(report["totals"]["worker_bytes_after"] == len(worker), report["totals"])
         run("analyze", "--optimize=size", "--link-native", "searcher", success=False)
         run("analyze", "--optimize=size", "--in-process", "searcher", success=False)
+        # Compare exactly the same UI module as a local file and a script
+        # dependency, then re-check both standalones after removing the project.
+        library = project / "kit"
+        (library / "src").mkdir(parents=True)
+        (library / "LICENSE").write_text("test only", encoding="utf-8")
+        (library / "package.toml").write_text('name="kit"\nversion="1.0.0"\nentry="src/index.luau"\n',
+                                              encoding="utf-8")
+        script = 'local ui=require("@sdk/ui")\nreturn {view=function() return ui.Text{"Ready"} end}'
+        for dest in (src / "kit.luau", library / "src/index.luau"):
+            dest.write_text(script, encoding="utf-8")
+        run("add", "kit", "--path", "kit", "--offline")
+        before = config.read_bytes(), lock.read_bytes()
+        for label, key in (("script-local", "./kit"), ("script-package", "kit")):
+            main.write_text(f'return require("{key}").view()', encoding="utf-8")
+            scripted, bundle = package(label, "auto")
+            require(scripted["output"]["template"] == "compact" and not bundle["native"], scripted)
+            require(len(bundle["licenses"]) == int(key == "kit"), bundle["licenses"])
+        require("kit" in bundle["imports"][""], bundle["imports"])
+        require(abs(results["script-local"] - results["script-package"]) < 16384, results)
+
         stats = json.loads(run("cache", "stats", "--json"))
         dry = json.loads(run("cache", "prune", "--dry-run", "--json"))
         require(dry["selected"] == stats["total"] and dry["removed"]["bytes"] == 0, dry)

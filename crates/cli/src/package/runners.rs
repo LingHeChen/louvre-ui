@@ -83,11 +83,13 @@ fn compact_choice(plan: &Plan, count: usize) -> Option<(usize, &'static str)> {
         || !plan.capabilities.is_empty()
         || !plan.renderers.is_empty()
         || !plan.plugins.is_empty()
-        || plan.packages.len() != plan.native.len()
         || plan.app.fallback.is_some()
     {
         return None;
     }
+    // The reduction already visits reachable Luau package files with the same
+    // renderer/capability checks as local modules. Only executable images must
+    // match the linked worker set. A package name never grants a linked worker.
     COMPACT.into_iter().find_map(|(index, label, names)| {
         let exact = names.len() == plan.native.len()
             && names.iter().all(|name| {
@@ -204,12 +206,72 @@ fn compact_core_requires_an_exact_approved_worker_set_and_all_renderers_accounte
         assert!(compact_choice(&plan, 12).is_none());
         plan.capabilities.clear();
         plan.packages.insert("json".into());
-        assert!(compact_choice(&plan, 12).is_none());
-        plan.packages.remove("json");
+        assert_eq!(compact_choice(&plan, 12), Some((index, label)));
+        plan.app.fallback = Some("dynamic import".into());
+        assert_eq!(compact_choice(&plan, 12), None);
+        plan.app.fallback = None;
         if let Some(image) = plan.native.values_mut().next() {
             image.program = Program::External("AA==".into());
             assert!(compact_choice(&plan, 12).is_none());
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn compact_checks_package_code_including_transitive_and_deferred_uses() -> Result<()> {
+    use crate::Project;
+    use std::collections::BTreeMap;
+    let root = tempfile::tempdir()?;
+    let source = root.path().join("main.luau");
+    std::fs::write(&source, "return require('kit').view()")?;
+    let mut project = Project::read(&source, false)?;
+    // A script package named like a bundled extension must not grant it.
+    let kit = "packages/kit/src/main.luau";
+    let leaf = "packages/sqlite/src/main.luau";
+    for (view, eligible) in [
+        ("return ui.Text{'hello'}", true),
+        (
+            "return ui.Button{onClick=function() return ui.Canvas{} end}",
+            false,
+        ),
+        ("return ui.Table{}", false),
+        ("return ui.Image{}", false),
+        ("return ui[control]{}", false),
+        ("return require(module)", false),
+        ("return ui.Text{require('env').os}", false),
+    ] {
+        project.app = louvre_ui::Bundle::new(
+            "main.luau",
+            [
+                ("main.luau".into(), std::fs::read_to_string(&source)?),
+                (kit.into(), "return require('sqlite')".into()),
+                (
+                    leaf.into(),
+                    format!("local ui=require('@sdk/ui')\nreturn {{view=function() {view} end}}"),
+                ),
+            ],
+        )?
+        .with_imports(BTreeMap::from([
+            ("".into(), BTreeMap::from([("kit".into(), kit.into())])),
+            (
+                "kit".into(),
+                BTreeMap::from([("sqlite".into(), leaf.into())]),
+            ),
+            ("sqlite".into(), BTreeMap::new()),
+        ]))?;
+        // Use the exact renderer set before auto mode widens a missing archive.
+        let mut plan = Plan::new(&project, Mode::Size)?;
+        assert_eq!(plan.packages.len(), 2);
+        assert!(plan.native.is_empty());
+        assert_eq!(compact_choice(&plan, 12), None);
+        plan.mode = Mode::Auto;
+        assert_eq!(
+            compact_choice(&plan, 12),
+            eligible.then_some((8, "compact")),
+            "{view}"
+        );
+        assert!(plan.linked().is_empty());
     }
     Ok(())
 }
