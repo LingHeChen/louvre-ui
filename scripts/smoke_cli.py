@@ -144,6 +144,20 @@ def window(argv, cwd, env, title, mac_probe):
                     child.wait(timeout=10)
 
 
+def replace_on_save(replacement, entry):
+    # A Windows reader can briefly deny rename after the rejected edit.
+    # Retry the same atomic save, never truncate the live project as a fallback.
+    deadline = time.monotonic() + 2
+    while True:
+        try:
+            os.replace(replacement, entry)
+            return
+        except OSError as error:
+            if not WIN or error.winerror not in (5, 32, 33) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
 def source(title):
     return f'''--!strict
 local ui = require("@sdk/ui")
@@ -209,7 +223,7 @@ def verify(binary, desktop, dmg):
                     replacement = entry.with_suffix(".tmp")
                     title = title + " Reloaded"
                     replacement.write_text(source(title), encoding="utf-8")
-                    os.replace(replacement, entry)
+                    replace_on_save(replacement, entry)
                     wait(title, "Reloaded · " + title)
                 print(kind, "real run + dev, rejected edit and recovery in the same window OK", flush=True)
         if MAC and dmg:
