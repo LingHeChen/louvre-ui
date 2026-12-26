@@ -6,6 +6,8 @@
   <title>Louvre UI · 用 Luau 构建原生桌面应用</title>
   <meta name="description" content="Louvre UI 是由 Rust 和 GPUI 驱动的原生桌面 UI 框架。用 Luau 编写界面，保存即预览，在 macOS、Windows 和 Linux 上构建独立应用。">
   <meta name="theme-color" content="#fbfbf8">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="Louvre UI for LLMs">
+  <link rel="alternate" type="application/json" href="docs/manifest.json" title="API 与示例">
   <link rel="canonical" href="https://linghechen.github.io/louvre-ui/">
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
@@ -32,7 +34,7 @@
         <a href="#features" data-en="Features">功能特性</a>
         <a href="#examples" data-en="Examples">交互示例</a>
         <a href="#start" data-en="Quick start">快速开始</a>
-        <a href="https://github.com/LingHeChen/louvre-ui/tree/v0.4.0/docs"><span data-en="Docs">文档</span><svg class="icon out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
+        <a href="docs/" data-en="Docs">文档</a>
       </nav>
       <div class="utilities">
         <button type="button" id="language" lang="en" aria-label="English" hidden><svg class="icon globe" aria-hidden="true"><use href="assets/icons.svg#globe"/></svg><span>EN</span></button>
@@ -159,7 +161,7 @@
       <div class="wrap">
         <div class="measure-head">
           <h2 id="data-title" data-en="Development build benchmarks">开发版实测</h2>
-          <a class="text-link" href="https://github.com/LingHeChen/louvre-ui/blob/main/docs/OPTIMIZATION.md"><span data-en="Benchmark details">查看测试方法</span><svg class="icon out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
+          <a class="text-link" href="docs/reference/optimization/"><span data-en="Benchmark details">查看测试方法</span><svg class="icon out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
         </div>
         <dl class="numbers">
           <div><dt data-en="Hello app size">Hello 应用体积</dt><dd>4.65 <span>MiB</span></dd></div>
@@ -178,7 +180,7 @@
         <p data-en="Download and extract the v0.4.0 CLI for your system. Open a terminal in that folder. No Rust, Node.js or Luau installation needed.">下载适合你系统的 v0.4.0 CLI，解压后在该目录打开终端。无需安装 Rust、Node.js 或 Luau。</p>
         <div class="actions">
           <a class="button primary" href="https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0" data-download><svg class="icon download" aria-hidden="true"><use href="assets/icons.svg#download"/></svg><span data-en="Download CLI">下载 CLI</span></a>
-          <a class="text-link" href="https://github.com/LingHeChen/louvre-ui/blob/v0.4.0/docs/CLI.md"><span data-en="CLI reference">CLI 手册</span><svg class="icon out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
+          <a class="text-link" href="docs/reference/cli/"><span data-en="CLI reference">CLI 手册</span><svg class="icon out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
         </div>
       </div>
       <div class="commands">
@@ -206,6 +208,8 @@
   <footer>
     <div class="wrap footer">
       <a class="wordmark" href="#top"><img src="assets/mark.svg" width="32" height="26" alt="">Louvre UI</a>
+      <a href="docs/components/" data-en="Components">组件示例</a>
+      <a href="docs/ai/" data-en="For AI">AI 文档</a>
       <a href="https://github.com/LingHeChen/louvre-ui/blob/main/LICENSE">MITNC-1.0</a>
       <a href="https://github.com/LingHeChen/louvre-ui/issues" data-en="Issues">问题反馈</a>
       <a href="https://github.com/LingHeChen/louvre-ui" class="text-link">GitHub <svg class="icon out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>

@@ -2,7 +2,11 @@
 
 用 Luau 写原生桌面界面，保存脚本后预览变化。Louvre UI 的预编译 CLI 内置 Luau 和 GPUI，运行、调试和默认打包无需安装 Rust、Node.js 或 Luau 解释器。需要接入本地引擎时，可以在 Rust 宿主中注册数据、系统能力和后台任务。
 
-[项目主页](https://linghechen.github.io/louvre-ui/) · [交互示例](https://linghechen.github.io/louvre-ui/#examples) · [下载 v0.4.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) · [CLI 手册](docs/CLI.md) · [按需打包与包体分析](docs/OPTIMIZATION.md) · [标准库与权限](docs/STANDARD-LIBRARY.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
+[项目主页](https://linghechen.github.io/louvre-ui/) · [文档站](https://linghechen.github.io/louvre-ui/docs/) · [组件示例](https://linghechen.github.io/louvre-ui/docs/components/) · [给 AI 的文档](https://linghechen.github.io/louvre-ui/docs/ai/) · [下载 v0.4.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) · [CLI 手册](docs/CLI.md) · [按需打包与包体分析](docs/OPTIMIZATION.md) · [标准库与权限](docs/STANDARD-LIBRARY.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
+
+## 在编程助手中使用
+
+把 [llms.txt](https://linghechen.github.io/louvre-ui/llms.txt) 发给可以联网的助手，按需读取每个组件的 Markdown。例如 [Button 按钮](https://linghechen.github.io/louvre-ui/docs/components/button.md) 包含真实窗口截图、完整脚本、属性与事件说明。也可以[选择几篇文档一起复制](https://linghechen.github.io/louvre-ui/docs/ai/)，或直接下载[组件合集](https://linghechen.github.io/louvre-ui/llms-components.txt)、[全文](https://linghechen.github.io/louvre-ui/llms-full.txt)和 [JSON 清单](https://linghechen.github.io/louvre-ui/docs/manifest.json)。
 
 ## 两分钟打开一个窗口
 
@@ -256,11 +260,20 @@ cargo run --locked --release -p louvre-demos --bin benchmark -- 5
 
 插件从本地目录安装，各贡献运行在独立的进程内 Luau VM，适合由宿主管理和审核的扩展。框架沿用了早期原型和轻办中的部分实现，构建与运行不依赖它们的仓库。上面的 P0–P5 验收记录沿用控件和插件开发阶段的编号，打包优化另见实测文档。
 
-## 维护项目主页
+## 维护主页与文档站
 
-在仓库根目录运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory site`，打开 [本地预览](http://127.0.0.1:8000/)。页面从 [site/examples](site/examples) 读取源码，浏览器用 JavaScript 演示交互。下载的脚本可直接用 Louvre UI 运行。
+在仓库根目录运行以下命令。预览 [主页](http://127.0.0.1:8000/) 或[文档站](http://127.0.0.1:8000/docs/)。Python 仅用于生成文档。
 
-提交前运行 `node --check site/site.js` 和 `python3 -B scripts/check_site.py`。[网站工作流](.github/workflows/pages.yml) 在 Chrome、Firefox 中检查页面，通过后部署到 GitHub Pages。[原生工作流](.github/workflows/cli.yml) 构建开发版 CLI 时也会执行这些 Luau 示例。更新下载版本时，同步核对 [下载链接和文件大小](site/index.html) 以及 [各平台命令](site/site.js)。
+```sh
+python3 -m venv target/site-tools
+target/site-tools/bin/python -m pip install -r site/_docs/requirements.txt
+target/site-tools/bin/python -B site/_docs/build.py
+python3 -B scripts/check_site.py
+python3 -B site/_docs/check.py
+python3 -m http.server 8000 --bind 127.0.0.1 --directory target/site
+```
+
+Windows 上的虚拟环境解释器位于 `target\site-tools\Scripts\python.exe`。构建时仅重建 `target/site`。文档原文、示例与截屏的维护方式见 [site/_docs/README.md](site/_docs/README.md)。[网站工作流](.github/workflows/pages.yml) 校验页面与示例，在 Chrome、Firefox 中测试后部署。更新发行版时同步核对 [下载页面](site/index.html)、[平台命令](site/site.js) 和文档中的版本提示。
 
 ## 许可证
 
