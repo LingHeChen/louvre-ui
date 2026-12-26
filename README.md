@@ -94,6 +94,8 @@ louvre add github.com/LingHeChen/louvre-ui/extensions/csv@v0.5.0 --source --nati
 
 外部原生程序和 Cargo 构建脚本拥有本机用户权限，授权前请核对来源与摘要。这里的 `v0.5.0` 是仓库标签，CSV 扩展自身的版本是 `1.0.0`。也可以通过[索引安装](docs/PACKAGES.md#试用独立发布的-csv-扩展)。
 
+在 [Louvre Packages](https://github.com/LingHeChen/louvre-packages) 可以找到常用组件、数据表格和 Office 文件工具。[打样复核](https://github.com/LingHeChen/louvre-packages/tree/main/examples/shared) 演示如何结合内置路由和 [statekit](docs/PACKAGES.md#跨页面共享状态)，在列表和详情页之间保留筛选、备注和复核进度。
+
 ## 同步项目依赖
 
 将 `louvre.toml` 和 `louvre.lock` 一起提交，忽略 `.louvre/`。在项目目录选择相应命令。

@@ -62,6 +62,8 @@ return ui.Column {
 | `router` | `page`、`route`、`mount`、`go`、`back`、`current`、`export`、`restore`，沿用现有路由和历史记录格式 |
 | `host` | Rust 宿主注册的查询、动作、资源、事件与任务。见[宿主接入](API.md) |
 
+同一窗口中，`router` 管理页面切换，`state` 负责响应式更新，`store` 用于异步读写本地数据。如需把跨页共享的状态、派生值和操作放在一个模块中，可安装 [statekit](PACKAGES.md#跨页面共享状态)，按需选择要保存的字段。
+
 `state.watch(source, fn, immediate?)` 可监听状态、计算属性或取值函数，回调收到新值与旧值。`state.effect(fn)` 跟踪执行时读取的状态。若 `fn` 返回清理函数，会在下次执行前和停止时调用。两者都返回停止函数。`state.untrack(fn)` 可临时读取状态而不订阅。组件卸载、脚本替换后，框架会清理该实例拥有的订阅、计时器、任务和系统注册。将需要保留的简单状态写成具名状态，例如 `state.new("", "draft")`。
 
 - `task.status(handle)` 返回 `pending`、`fulfilled`、`rejected` 或 `cancelled`。等候失败的任务会抛错，把 `await` 放在 `pcall` 内处理。取消无法撤回已经提交的写入或已送达服务端的请求。
