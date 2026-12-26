@@ -1,3 +1,4 @@
+pub(crate) mod script;
 use std::rc::Rc;
 
 /// A row key is stable across sorting and filtering. Indices are zero-based in Rust.

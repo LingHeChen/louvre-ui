@@ -22,6 +22,7 @@ type Options = {
 }
 type Bridge = {
     location: (() -> string?)?,
+    rows: ({{key:string, cells:{string}}}) -> any,
     threads: any, monotonic: ()->number,
     call: (string, any?) -> any, action: (string, any?) -> (),
     task: (number,string,string,any,(any,string?)->()) -> (),
@@ -90,7 +91,7 @@ end
 local ui = {
     batch = graph.batch, computed = graph.computed, memo = graph.computed,
     invalidate = graph.invalidate, dispose = graph.dispose,
-    theme = setTheme, tokens = tokens,
+    theme = setTheme, tokens = tokens, rows = bridge.rows,
     Div = control("Div"), Text = control("Text"), Image = control("Image"),
     Button = control("Button"), Input = control("Input"), Slider = control("Slider"),
     Canvas = control("Canvas"), Group = control("Group"), Circle = control("Circle"),

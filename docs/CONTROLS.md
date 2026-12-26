@@ -16,10 +16,30 @@
 | `Toggle`、`Checkbox` | `model` 绑定布尔状态，可加 `onChange(bool)` |
 | `Input`、`TextArea` | 单行 / 显式换行多行，支持 `model`、`placeholder`、`onChange(text)`、`onSubmit(text)`、`document` |
 | `Slider`、`Progress` | `min`、`max` 默认 0 和 100。滑块可绑定 `model`，进度用 `value` |
-| `Table`、`VirtualList` | 等高虚拟行，用 `source` 传入 Rust 行源，`selected` 使用 Luau 行号，0 表示无选择 |
+| `Table`、`VirtualList` | 等高虚拟行，用 `source` 传入 Rust 行源或 `ui.rows` 创建的页面，`selected` 使用 Luau 行号，0 表示无选择 |
 | `Canvas`、`Group`、`Circle`、`Rect`、`Path` | 以逻辑像素绘制路径和形状。形状放在画布或分组内，支持 `x`、`y`、`fill`、`stroke`、`stroke_width`、`alpha`、`points` 等 |
 
 事件更新受控状态后再调用 `onChange`。表格的 `onRowClick(row)` 同时提供当前行号 `row.index` 和稳定键 `row.key`。业务排序、筛选及选中记录的持久化由宿主或脚本决定。
+
+### 从 Luau 构造表格
+
+开发版的 `ui.rows` 接收已加载的一页数据，复制成不可变的 Rust 行源。页面以外的数据仍由应用按需读取。表格只绘制视口内的行，绘制期间不会调用 Luau，也不会等待网络或文件。数据更新时替换行源，不要在每次绘制时重复构造。
+
+```luau
+local ui=require("ui")
+local rows=ui.rows({
+    {key="order-01",cells={"0001","茶叶","98.50"}},
+    {key="order-02",cells={"0002","咖啡","72.00"}},
+})
+local selected=ui.state(0)
+return ui.Table{
+    id="orders",source=rows,selected=selected,
+    columns={{title="编号"},{title="商品"},{title="金额"}},
+    onRowClick=function(row) selected:set(row.index) end,
+}
+```
+
+输入必须是连续数组。每个 key 是非空且页内唯一的 UTF-8 字符串，最长 1024 字节。cells 是 1 到 256 个 UTF-8 字符串组成的连续数组，每行列数一致。空页使用 `ui.rows({})`。每页最大 1024 行、2 MiB，单个 VM 的所有存活页面合计预算 16 MiB，含行和字符串结构开销。用 `rows:len()` 读取数量。筛选和翻页时，按照稳定键重建选择或清空。宿主自定义的 `register_rows` 依旧支持更大的惰性数据集。
 
 ### 只读取可见行
 
