@@ -33,12 +33,19 @@ enum Capability {
 pub struct Host {
     capabilities: HashMap<String, Capability>,
     pub(crate) restricted: bool,
+    pub(crate) print_to_stderr: bool,
     pub(crate) libraries: HashMap<&'static str, &'static str>,
 }
 
 impl Host {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Reserve stdout for structured host output, including during VM startup
+    /// and unmount. Restricted modules still have no print function.
+    pub fn redirect_print_to_stderr(&mut self) {
+        self.print_to_stderr = true;
     }
 
     fn insert(&mut self, name: &str, capability: Capability) -> Result<()> {

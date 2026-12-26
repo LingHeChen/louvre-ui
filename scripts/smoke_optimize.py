@@ -358,7 +358,7 @@ return require("ui").Text{"independent methods"}
         run("add", "kit", "--path", "kit", "--offline")
         before = config.read_bytes(), lock.read_bytes()
         for label, key in (("script-local", "./kit"), ("script-package", "kit")):
-            main.write_text(f'return require("{key}").view()', encoding="utf-8")
+            main.write_text(f'print("loading", true)\nreturn require("{key}").view()', encoding="utf-8")
             scripted, bundle = package(label, "auto")
             require(scripted["output"]["template"] == "compact" and not bundle["native"], scripted)
             require(len(bundle["licenses"]) == int(key == "kit"), bundle["licenses"])
@@ -379,6 +379,9 @@ return require("ui").Text{"independent methods"}
             subprocess.run(["swiftc", ROOT / "scripts/visible.swift", "-o", probe], check=True)
         for out in apps:
             app = native_runner(out)
+            if out.stem.startswith("script-"):
+                frame = json.loads(call([app, "--louvre-inspect"], root, env))
+                require(len(frame["nodes"]) == 1, frame)
             checked = call([app, "--louvre-check"], root, env)
             if out.stem == "graphics":
                 require("4 nodes" in checked and "1 images" in checked, checked)

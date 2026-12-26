@@ -258,8 +258,16 @@ pub struct Pool {
     pub(crate) desktop: Option<louvre_gpui::DesktopHandle>,
     clients: Arc<RwLock<BTreeMap<String, Arc<Client>>>>,
     data: Option<PathBuf>,
+    json_inspection: bool,
 }
 impl Pool {
+    pub(crate) fn for_json_inspection() -> Self {
+        Self {
+            json_inspection: true,
+            ..Self::default()
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn for_test(dir: &Path) -> Self {
         Self {
@@ -367,6 +375,9 @@ impl Pool {
             .map_err(|e| Error::new(format!("native {op}: {e}")))
     }
     pub fn bind(&self, mut host: Host) -> louvre_ui::Result<Host> {
+        if self.json_inspection {
+            host.redirect_print_to_stderr();
+        }
         let sync = self.clone();
         host.register("native.call", move |input: Invocation| {
             sync.invoke(input, None)

@@ -322,7 +322,9 @@ pub fn launch() -> Result<bool> {
         return Ok(true);
     }
     let desktop = Desktop::new();
-    let (mut runtime, images) = if command == "--louvre-check" || command == "--louvre-inspect" {
+    let (mut runtime, images) = if command == "--louvre-inspect" {
+        payload.with_pool(&crate::native::Pool::for_json_inspection())?
+    } else if command == "--louvre-check" {
         payload.into_app()?
     } else {
         let pool = crate::native::Pool::persistent(&payload.metadata.identifier)?

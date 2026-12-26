@@ -188,6 +188,8 @@ louvre cache prune --max-mib 512 --dry-run
 
 **仅限 main 开发版。** v0.5.0 可以用 `louvre inspect examples/hello.luau --json` 查看初始界面。事件文件参数 `--replay` 需要从 main 构建的 CLI。
 
+开发版的 `inspect --json` 和独立应用的 `--louvre-inspect` 将标准输出留给单个 JSON 对象。脚本调用 `print` 产生的日志写入标准错误，包括启动、事件回放和卸载时的日志。自动化工具应分别收集两个输出流。应用代码应避免打印敏感字段。
+
 以下示例在仓库根目录执行，保存为 `click.json` 后运行 `louvre inspect examples/hello.luau --replay click.json --json`。
 
 ```json
