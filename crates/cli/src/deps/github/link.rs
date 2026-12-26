@@ -7,7 +7,36 @@ use crate::{
     native::{Image, Program},
     project,
 };
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    sync::Arc,
+};
+
+/// Cargo identifies path dependencies by their physical paths. Two workers
+/// from one monorepo must resolve a shared crate to the same directory.
+/// Keep this cache local to a single plan, never across builds or approvals.
+#[derive(Default)]
+pub(crate) struct LinkCheckouts {
+    archives: BTreeMap<(String, String), Arc<Tree>>,
+    trees: BTreeMap<(String, String, String), Arc<Tree>>,
+}
+
+impl LinkCheckouts {
+    pub(super) fn unpack(&mut self, repo: &str, data: &[u8]) -> Result<Arc<Tree>> {
+        let archive = (repo.to_ascii_lowercase(), digest(data));
+        if let Some(tree) = self.archives.get(&archive) {
+            return Ok(Arc::clone(tree));
+        }
+        // GitHub may repackage a commit with different compression or a
+        // different top-level directory. Validate each distinct ZIP first.
+        let tree = Tree::unpack(data)?;
+        let key = (archive.0.clone(), tree.commit.clone(), tree.sha256.clone());
+        let shared = self.trees.entry(key).or_insert_with(|| Arc::new(tree));
+        self.archives.insert(archive, Arc::clone(shared));
+        Ok(Arc::clone(shared))
+    }
+}
 
 pub(super) fn library_name(dir: &Path) -> Result<Option<String>> {
     let cargo: toml::Table = toml::from_str(&project::read(&dir.join("Cargo.toml"), 512 * 1024)?)?;
@@ -32,7 +61,7 @@ pub(super) fn library_name(dir: &Path) -> Result<Option<String>> {
 
 pub(crate) struct Library {
     // Keep the validated checkout alive while Cargo reads the path dependency.
-    _tree: Tree,
+    _tree: Arc<Tree>,
     #[cfg(feature = "desktop")]
     pub dir: std::path::PathBuf,
     #[cfg(feature = "desktop")]
@@ -49,7 +78,12 @@ impl Library {
         self._tree.root.path()
     }
 
-    pub fn read(root: &Path, name: &str, image: &Image) -> Result<Self> {
+    pub fn read(
+        root: &Path,
+        name: &str,
+        image: &Image,
+        checkouts: &mut LinkCheckouts,
+    ) -> Result<Self> {
         ensure_name(name)?;
         let lock = Lock::read(root)?.ok_or("missing dependency lock")?;
         let pin = lock.packages.get(name).ok_or("missing native dependency")?;
@@ -67,7 +101,9 @@ impl Library {
         let source = worker.path.with_extension("source");
         let data = read_file(&source, MAX_ARCHIVE).map_err(|e|
             format!("{name} has no cached worker-v1 library. Install a compatible source package first ({e})"))?;
-        let tree = Tree::unpack(&data)?;
+        let tree = checkouts.unpack(&spec.github, &data)?;
+        // The approved worker and package digest are specific to this
+        // dependency even when the underlying checkout is shared.
         let git = pin.github.as_ref().ok_or("missing GitHub pin")?;
         if git.commit.as_ref() != Some(&tree.commit)
             || git.tree_sha256.as_ref() != Some(&tree.sha256)

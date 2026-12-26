@@ -13,7 +13,7 @@ mod tree;
 use crate::{Result, fail, manifest::Manifest, native, project};
 use archive::{Archive, MAX_ARCHIVE};
 pub(super) use commands::run;
-pub(crate) use github::link::Library;
+pub(crate) use github::link::{Library, LinkCheckouts};
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
