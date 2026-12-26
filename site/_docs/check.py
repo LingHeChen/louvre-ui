@@ -1,5 +1,6 @@
 """Check static pages as a crawler would. Optionally run every exported Luau app."""
 import argparse
+from hashlib import sha256
 from functools import lru_cache
 from html.parser import HTMLParser
 import json
@@ -15,7 +16,7 @@ import zipfile
 from catalog import BASE, ROOT, HERE, CONTROLS, LIBRARIES
 from indexes import make_pages
 from release import RELEASE, VERSION
-from agent import RECIPES, START, SKILL, TRIALS, TRIAL_FILES, first_read, skill, task_url
+from agent import RECIPES, START, SKILL, EVALUATION, TRIALS, TRIAL_FILES, first_read, skill, task_url
 
 SITE = ROOT / "target/site"
 DOCS = SITE / "docs"
@@ -140,7 +141,16 @@ def verify_assistant_files(pages, manifest, search, short):
                     check(dest in expected, f"{name}: missing offline reference {url}")
     check((DOCS / "ai/tickets.luau").read_bytes() == (HERE / "trials/tickets/main.luau").read_bytes(),
           "The online trial must match the first draft")
+    evaluation = (DOCS / "ai/evaluate.txt").read_bytes()
+    check(manifest["evaluation"] == EVALUATION and evaluation == (HERE / "trials/evaluate.txt").read_bytes(),
+          "Missing or stale evaluation guide")
+    check(b"require(" not in evaluation and b"first-drafts" not in evaluation,
+          "Keep implementation details out of the evaluation tasks")
     with zipfile.ZipFile(DOCS / "ai/first-drafts.zip") as z:
+        original = z.read("trials/quickstart-v0.4.0.txt")
+        check(len(original) == 3728 and sha256(original).hexdigest() ==
+              "abdb8a0276fccf5b7191ed75e9d1a31b92620f162086b3fe0b462843fa7e2c64",
+              "Preserve the historical first read verbatim")
         check(set(z.namelist()) == {"trials/" + path for path in (*TRIAL_FILES, "LICENSE")},
               "Unexpected trial content")
         for name in z.namelist():

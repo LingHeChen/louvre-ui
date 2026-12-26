@@ -8,7 +8,7 @@ import tempfile
 import zipfile
 
 from catalog import HERE, ROOT, BASE, DOCS, CONTROLS, LIBRARIES, REPO, download, screenshot
-from agent import START, SKILL, TRIALS, TRIAL_FILES, RECIPES, task_url, write_assistant_files
+from agent import START, SKILL, EVALUATION, TRIALS, TRIAL_FILES, RECIPES, task_url, write_assistant_files
 from indexes import make_pages, collection, llms
 from render import render_page
 from release import DOWNLOAD, RELEASE, VERSION
@@ -58,7 +58,7 @@ def manifest(pages, entries):
         "schema": 1,
         "version": VERSION, "release": RELEASE, "checksums": DOWNLOAD + "/SHA256SUMS",
         "name": "Louvre UI", "language": "zh-CN", "site": DOCS, "repository": REPO,
-        "quickstart": START, "skill": SKILL, "trials": TRIALS,
+        "quickstart": START, "skill": SKILL, "trials": TRIALS, "evaluation": EVALUATION,
         "llms": BASE + "llms.txt", "full_text": BASE + "llms-full.txt",
         "component_text": BASE + "llms-components.txt",
         "tasks": [{"key": key, "title": title, "task": task, "context": task_url(key), "pages": paths}

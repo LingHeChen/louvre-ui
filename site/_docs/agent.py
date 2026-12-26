@@ -10,9 +10,10 @@ from release import RELEASE, VERSION
 CLI = "louvre"
 START = BASE + "llms-quickstart.txt"
 SKILL = DOCS + "ai/louvre-ui.zip"
+EVALUATION = DOCS + "ai/evaluate.txt"
 TRIALS = DOCS + "ai/first-drafts.zip"
 TICKETS = DOCS + "ai/tickets.luau"
-TRIAL_FILES = ("README.md", "tickets/main.luau", "reader/louvre.toml", "reader/src/main.luau",
+TRIAL_FILES = ("README.md", "evaluate.txt", "quickstart-v0.4.0.txt", "tickets/main.luau", "reader/louvre.toml", "reader/src/main.luau",
                "reader/src/book.luau", "tickets-events.json", "reader-events.json")
 # Every preset includes just enough context to write and verify the corresponding app.
 RECIPES = [
@@ -135,6 +136,7 @@ def skill_archive(path, pages):
 def write_assistant_files(stage, pages):
     (stage / "llms-quickstart.txt").write_text(first_read(), encoding="utf-8")
     skill_archive(stage / "docs/ai/louvre-ui.zip", pages)
+    (stage / "docs/ai/evaluate.txt").write_bytes((HERE / "trials/evaluate.txt").read_bytes())
     (stage / "docs/ai/tickets.luau").write_bytes((HERE / "trials/tickets/main.luau").read_bytes())
     tasks = stage / "docs/ai/tasks"
     tasks.mkdir()

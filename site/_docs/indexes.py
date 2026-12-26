@@ -5,7 +5,7 @@ from catalog import (BASE, DOCS, REPO, STABLE, GROUPS, KIND, Page, ref, listing,
                      code, component, CONTROLS, library, LIBRARIES, reference, REFERENCES)
 from guides import GUIDES
 from release import RELEASE, VERSION
-from agent import START, SKILL, TRIALS, TICKETS, RECIPES, prompt, task_url
+from agent import START, SKILL, EVALUATION, TRIALS, TICKETS, RECIPES, prompt, task_url
 
 RULES = f"""{STABLE} 支持 GitHub 直装、`sync`、`analyze` 和 `--optimize`。使用预编译包和默认模式打包无需 Rust。编译原生扩展源码或定制运行时需要 Rust。
 
@@ -74,7 +74,13 @@ def ai_text():
 | 票价计算器 | 当时的上手文档，3,728 字节 | 12 步通过。加减票数、勾选导览，检查总价和按钮状态。 |
 | 自动翻页阅读器 | 接着使用本地 Skill，按需查阅 8 篇参考 | 13 步通过。翻页、暂停、卸载与重开，检查页码及按钮状态。 |
 
-这是两次具体试用，不能据此推断其他任务的成功率。在线文档会随版本更新。
+从开始做题到首次打包完成，助手记录的用时分别约为 25 秒和 36 秒。CLI 已预装，第二项沿用第一项的对话，时间不含后续交互验证。两次试用无法代表其他模型或任务的表现。
+
+## 测试你自己的编程助手
+
+[打开试题和记录表]({EVALUATION})。在空目录里先给助手上手文档和一道题，保存初稿后再检查。记录它补读的资料、首次打包耗时和修改次数。最后按清单操作应用，单独记录交互是否符合要求。
+
+[初稿压缩包]({TRIALS})附有第一项使用的 v0.4.0 上手文档。比较不同版本时，请保持模型、CLI 和工具权限一致。
 
 ## 示例任务
 

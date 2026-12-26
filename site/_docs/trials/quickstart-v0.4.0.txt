@@ -1,0 +1,57 @@
+# Louvre UI v0.4.0 · 写出第一个桌面应用
+
+用 Luau 编写界面，Rust 与 GPUI 负责桌面渲染。已发布的 v0.4.0 使用 `louvre-ui`。开发分支 main 可用 `louvre` 和兼容入口 `louvre-ui`。 [下载 CLI](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) 后完整解压，以下假设命令已在 PATH 中。普通 Luau 应用无需另装 Rust。
+
+## 单文件 main.luau
+
+
+```luau
+local ui = require("ui")
+local guest, consent = ui.state(""), ui.state(false)
+local result = ui.state("请先填写姓名，并勾选须知")
+local ready = ui.computed(function()
+    return guest:get():find("%S") ~= nil and consent:get()
+end)
+local function reserve()
+    if ready:get() then result:set(guest:get() .. "，已登记") end
+end
+
+return ui.app {
+    title = "预约参观", width = 380, height = 268,
+    root = ui.Column {
+        gap = 14, style = { padding = 24 },
+        ui.Input { id = "guest", label = "姓名", model = guest,
+            placeholder = "请输入姓名", onSubmit = reserve },
+        ui.Checkbox { "我已阅读参观须知", id = "consent", model = consent },
+        ui.Button { "预约", id = "confirm", onClick = reserve,
+            disabled = ui.binding(function() return not ready:get() end) },
+        ui.Text { text = result },
+    }
+}
+```
+
+## 验证与运行
+
+逐条执行。`check` 校验初始界面，`inspect` 查看节点，`dev` 打开窗口并热更新，关闭后用 `build` 打包当前平台。`run` 可只运行一次。初始检查不覆盖点击事件。
+
+```sh
+louvre-ui check main.luau
+louvre-ui inspect main.luau
+louvre-ui dev main.luau
+louvre-ui build main.luau
+```
+
+## 改写时的约定
+
+- 入口返回一个节点，或 `ui.app { title, width, height, root }`。多页面使用 `routes` 和 `initial` 取代 `root`。横排用 `ui.Row`，纵排用 `ui.Column`，子节点按顺序放在属性表中。
+- `gap` 表示子项间距。`style` 使用 `padding`、`width`、`height`、`grow = true`、`font_size`、`border_radius` 和 `background = "#2456C8"` 等。尺寸使用逻辑像素。
+- `ui.state(initial, key?)` 用 `:get()`、`:set(value)`。表值改用新引用。可写的 `model` 传状态本身。显示属性直接传状态或 `ui.binding(function() return ... end)`，派生计算用 `ui.computed`。绑定和渲染只读。
+- `ui.Button` 用 `onClick`，输入框用 `onChange(text)`、`onSubmit(text)`，勾选和开关用布尔状态，滑块用数字状态。事件名区分大小写。显式 `id` 唯一。复用组件时保留 `ui.component { key = "...", render = function() ... end }` 返回值。
+- `async` 与 `await` 已注入。`local task = require("task")` 后可在事件中写 `async(function() await(task.sleep(300)) end)`。Luau 没有 `async function` 语法。HTTP 是可选依赖，需配置网络权限。
+- 相对导入、资源、外部包或权限需要 `louvre.toml` 项目。用项目目录替代上述文件名。`Image` 需声明资源。`Table` 和 `VirtualList` 的示例依赖 Rust 行源，`source` 不接受普通 Luau 数组。`Slot` 由宿主填充。
+
+## 只在需要时继续读取
+
+- [多文件与 louvre.toml](https://linghechen.github.io/louvre-ui/docs/guides/project.md) · [异步](https://linghechen.github.io/louvre-ui/docs/guides/async.md) · [路由](https://linghechen.github.io/louvre-ui/docs/guides/routes.md)
+- [组件与事件](https://linghechen.github.io/louvre-ui/docs/components.md) · [模块和权限](https://linghechen.github.io/louvre-ui/docs/modules.md) · [CLI](https://linghechen.github.io/louvre-ui/docs/reference/cli.md)
+- [结构化 API](https://linghechen.github.io/louvre-ui/docs/manifest.json) · [全部链接](https://linghechen.github.io/louvre-ui/llms.txt)
