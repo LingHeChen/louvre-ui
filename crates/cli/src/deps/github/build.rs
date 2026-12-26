@@ -133,6 +133,11 @@ fn compile(tree: &Tree, name: &str, spec: &Spec) -> Result<Vec<u8>> {
     // Work outside the checkout: do not discover its .cargo/config or
     // rust-toolchain override. This is not a sandbox: build.rs is executable.
     let mut cargo = crate::toolchain::cargo(stage.path());
+    // A dependency's release profile may strip host proc macros, which
+    // newer macOS linkers can then reject at load time. Keep the package's
+    // strip policy for its shipped binary and override only build tools.
+    #[cfg(target_os = "macos")]
+    cargo.env("CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP", "none");
     cargo
         .args([
             "build",

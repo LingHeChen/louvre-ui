@@ -30,3 +30,8 @@ incremental = false
 [profile.release]
 strip = true
 lto = "thin"
+
+# Keep host proc macros loadable with recent macOS linkers. The release
+# executables still use strip = true.
+[profile.release.build-override]
+strip = "none"
