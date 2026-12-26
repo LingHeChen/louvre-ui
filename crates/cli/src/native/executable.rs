@@ -34,15 +34,35 @@ fn matches(path: &Path, expected: &[u8]) -> bool {
     file.read(&mut buf[..1]).ok() == Some(0)
 }
 
+fn install_worker(file: &Path, bytes: &[u8]) -> Result<()> {
+    // Another process can install and start this exact worker after our
+    // cache miss. Never try to replace its live executable on a cold race.
+    let staged = cache::stage(file, bytes, true)?;
+    let published = match staged.persist_noclobber(file) {
+        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
+            if matches(file, bytes) {
+                return Ok(());
+            }
+            // Only a stale or invalid entry needs atomic replacement.
+            e.path.persist(file)
+        }
+        result => result,
+    };
+    // Windows may report AccessDenied for an in-use destination, including
+    // one just repaired by a peer. Only accept a fully verified winner.
+    if matches(file, bytes) {
+        return Ok(());
+    }
+    published?;
+    Err("native worker verification failed".into())
+}
+
 fn cached(root: &Path, bytes: &[u8]) -> Result<PathBuf> {
     let dir = root.join(format!("{:x}", Sha256::digest(bytes)));
     cache::private(&dir)?;
     let file = dir.join(format!("worker{}", std::env::consts::EXE_SUFFIX));
     if !matches(&file, bytes) {
-        cache::publish(&file, bytes, true)?;
-        if !matches(&file, bytes) {
-            return Err("native worker verification failed".into());
-        }
+        install_worker(&file, bytes)?;
     }
     Ok(file)
 }
@@ -110,13 +130,54 @@ mod tests {
     }
 
     #[test]
+    fn late_publisher_preserves_verified_winner() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = cached(root.path(), b"expected")?;
+        let mut reader = fs::File::options();
+        reader.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            reader.share_mode(1); // FILE_SHARE_READ: deny replacement while open.
+        }
+        let held = reader.open(&file)?;
+        // Model a process which missed the cache before the first install.
+        install_worker(&file, b"expected")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(held.metadata()?.ino(), file.metadata()?.ino());
+        }
+        #[cfg(windows)]
+        assert!(install_worker(&file, b"tampered").is_err());
+        drop(held);
+        assert!(matches(&file, b"expected"));
+        assert_eq!(fs::read_dir(file.parent().unwrap())?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_publication_never_accepts_an_invalid_entry() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = root.path().join("worker");
+        fs::create_dir(&file)?;
+        assert!(install_worker(&file, b"expected").is_err());
+        assert!(file.is_dir());
+        assert_eq!(fs::read_dir(root.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
     fn racing_publishers_always_read_complete_images() {
         let root = tempfile::tempdir().unwrap();
+        let barrier = std::sync::Barrier::new(8);
         std::thread::scope(|scope| {
             let dir = root.path();
+            let barrier = &barrier;
             for _ in 0..8 {
                 scope.spawn(move || {
                     let input = vec![42; 70001];
+                    barrier.wait();
                     let path = cached(dir, &input).unwrap();
                     assert!(matches(&path, &input));
                 });

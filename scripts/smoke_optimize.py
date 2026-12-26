@@ -2,6 +2,7 @@
 """Exercise the optimizer through an installed CLI and the actual packaged bytes."""
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -63,6 +64,28 @@ def inspect_payload(out):
     size_on_disk = sum(f.stat().st_size for f in out.rglob("*") if f.is_file()) if MAC else len(data)
     raw = zlib.decompress(packed)
     return json.loads(raw), size + 56, len(raw), size_on_disk
+
+
+def check_concurrent_workers(root, env, native):
+    # Both standalones contain the same two external workers. Race their
+    # first launches after removing the project and the development CLI.
+    home = root / "shared-profile"
+    profile = dict(env, LOUVRE_HOME=str(home))
+
+    def start(label):
+        app = native_runner(root / (label + SUFFIX))
+        result = call([app, "--louvre-check"], root, profile)
+        require("1 nodes" in result, result)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(start, ["workers", "uncached"] * 2))
+    for name in ("sqlite", "regex"):
+        data = base64.b64decode(native[name]["program"]["External"])
+        folder = home / "cache-v1" / "workers" / hashlib.sha256(data).hexdigest()
+        worker = folder / ("worker.exe" if WIN else "worker")
+        require(worker.is_file() and worker.read_bytes() == data, f"invalid shared {name} worker")
+        require(list(folder.iterdir()) == [worker], f"temporary files left behind for {name}")
+    print("Verified 4 concurrent cold starts sharing SQLite and regex workers", flush=True)
 
 
 def verify(cli, *, size=False, compiler_home=None, desktop=False):
@@ -329,6 +352,7 @@ return require("ui").Text{"independent methods"}
         require(removed["removed"]["bytes"] == dry["selected"]["bytes"] > 0, removed)
         run("check", ".")
         shutil.rmtree(dev)
+        check_concurrent_workers(root, env, independent["native"])
         env["LOUVRE_HOME"] = str(root / "fresh-profile")
         probe = root / "visible"
         if MAC and desktop:

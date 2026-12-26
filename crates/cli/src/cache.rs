@@ -67,8 +67,9 @@ pub fn directory(kind: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// Publish from a fresh inode. Never open an existing cache file for writing.
-pub fn publish(path: &Path, bytes: &[u8], executable: bool) -> Result<()> {
+/// Stage a complete file next to its destination. Close the write handle
+/// before another process can see (and possibly execute) the final name.
+pub fn stage(path: &Path, bytes: &[u8], executable: bool) -> Result<tempfile::TempPath> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("missing cache directory")?)?;
     tmp.write_all(bytes)?;
     #[cfg(unix)]
@@ -82,7 +83,12 @@ pub fn publish(path: &Path, bytes: &[u8], executable: bool) -> Result<()> {
             }))?;
     }
     let _ = executable;
-    tmp.persist(path)?;
+    Ok(tmp.into_temp_path())
+}
+
+/// Publish from a fresh inode. Never open an existing cache file for writing.
+pub fn publish(path: &Path, bytes: &[u8], executable: bool) -> Result<()> {
+    stage(path, bytes, executable)?.persist(path)?;
     Ok(())
 }
 
