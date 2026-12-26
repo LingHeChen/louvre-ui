@@ -32,6 +32,43 @@ fn zip(entries: &[(&str, &str)], sha: &str) -> Vec<u8> {
     writer.finish().unwrap().into_inner()
 }
 
+#[test]
+fn linked_workers_share_only_matching_repository_commit_and_tree() -> Result<()> {
+    let a = [
+        ("src/crates/common/lib.rs", "shared"),
+        ("src/other/Cargo.toml", "other"),
+    ];
+    let b = [
+        ("other-root/other/Cargo.toml", "other"),
+        ("other-root/crates/common/lib.rs", "shared"),
+    ];
+    let bytes = zip(&a, SHA);
+    let mut sources = link::LinkCheckouts::default();
+    let first = sources.unpack("acme/tools", &bytes)?;
+    let path = first.root.path();
+    assert_eq!(path, sources.unpack("Acme/Tools", &bytes)?.root.path());
+    assert_eq!(
+        path,
+        sources.unpack("acme/tools", &zip(&b, SHA))?.root.path()
+    );
+    assert_ne!(path, sources.unpack("acme/other", &bytes)?.root.path());
+    assert_ne!(
+        path,
+        sources.unpack("acme/tools", &zip(&a, OLDER))?.root.path()
+    );
+    let changed = zip(&[("src/crates/common/lib.rs", "edited"), a[1]], SHA);
+    assert_ne!(path, sources.unpack("acme/tools", &changed)?.root.path());
+    assert!(sources.unpack("acme/tools", b"broken archive").is_err());
+    assert!(
+        sources
+            .unpack("acme/tools", &zip(&[("src/link", "symlink")], SHA))
+            .is_err()
+    );
+    drop(sources);
+    assert_eq!(std::fs::read(path.join("crates/common/lib.rs"))?, b"shared");
+    Ok(())
+}
+
 fn source(sha: &str) -> Vec<u8> {
     let ver = if sha == SHA { "3.0.0" } else { "1.2.0" };
     let package = format!(

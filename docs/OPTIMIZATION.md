@@ -193,6 +193,8 @@ louvre analyze --optimize=size --link-native office --json
 louvre build --optimize=size --link-native office
 ```
 
-同一应用可以重复使用 `--link-native`，例如 `--link-native office --link-native csv`。如果扩展直接通过路径引用同一份 `louvre-native` SDK，构建器会核对 SDK 清单、实现文件、继承的版本、Rust Edition 及 Serde 依赖。只有匹配且无额外构建脚本时，才会在临时工作区复用框架自带的 SDK。这个过程不会改动缓存的源码归档。
+**main 开发版**支持同仓库多个扩展共享路径依赖。例如安装 [Louvre Packages](https://github.com/LingHeChen/louvre-packages) 中同一提交的 `docx` 和 `pptx` 源码后，可以执行 `louvre build --optimize=size --link-native docx --link-native pptx`。仓库、固定提交和源码树摘要都匹配时，两个扩展在一次构建中使用同一份临时源码，Cargo 能将共用的 OOXML 库识别为一个依赖。每个扩展仍分别核验授权和包摘要，继续在各自的子进程中运行。
+
+如果扩展直接通过路径引用同一份 `louvre-native` SDK，构建器会核对 SDK 清单、实现文件、继承的版本、Rust Edition 及 Serde 依赖。只有匹配且无额外构建脚本时，才会在临时工作区复用框架自带的 SDK。这个过程不会改动缓存的源码归档。
 
 链接会复核已授权工作程序、固定提交、源码树及包摘要，沿用安装时选择的 Cargo Features。临时工作区只允许使用框架和扩展锁文件已经记录的外部依赖，解析冲突会中止构建。此时可去掉 `--link-native` 保留独立扩展。第三方 Rust 构建脚本和链接进应用的本机代码具有本机执行权限。进程分离不提供操作系统沙箱，启用前请先审阅来源和代码。

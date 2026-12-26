@@ -25,6 +25,18 @@ Louvre UI v0.5.0 的[预编译 CLI](CLI.md#下载与启动) 可安装 Lua、Luau
 
 Louvre 包版本描述其 Luau 接口和发布内容。例如 `csv@1.0.0` 使用 `csv` crate 1.4.0。各程序无需系统安装 SQLite 或 Lua。表中的原生扩展在独立进程里运行，只有首次调用时才启动。
 
+## 安装 Louvre Packages 中的组件
+
+[Louvre Packages](https://github.com/LingHeChen/louvre-packages) 提供桌面组件、图标、表单、数据表格、Excel 和文件工具等 15 个包。下例从同一提交安装两个纯 Luau 包，无需 Rust。在含 `louvre.toml` 的项目目录执行。
+
+```sh
+louvre add github.com/LingHeChen/louvre-packages/packages/kit --source --rev e34d3f049a10d53d4c0b8ad8d64eb9cc3f20921a
+louvre add github.com/LingHeChen/louvre-packages/packages/icons --source --rev e34d3f049a10d53d4c0b8ad8d64eb9cc3f20921a
+louvre sync --locked --offline
+```
+
+参考[收件箱示例](https://github.com/LingHeChen/louvre-packages#装进自己的项目)编写入口。换电脑时请带上 `louvre.toml` 和 `louvre.lock`，联网运行 `louvre sync --locked`。只在本地已有缓存时使用 `--offline`。要在全新环境离线安装或免 Rust 使用原生包，请查看[开发包与本地索引](https://github.com/LingHeChen/louvre-packages/blob/main/docs/VERIFY.md)。这些开发包保存在 Actions 构件中。
+
 ## 网络和托盘
 
 `http`、`ws`、`tcp`、`udp`、`sse` 和 `tray` 由桌面 CLI 提供预编译服务，安装时同样会记录来源、版本和摘要。这些服务在应用内运行，`sqlite`、`regex` 和 `csv` 使用独立的原生进程。网络来源和托盘权限仍需在 `louvre.toml` 中单独声明。

@@ -184,6 +184,7 @@ impl Plan {
         if !self.mode.custom() {
             return Err("--link-native requires --optimize=size or speed".into());
         }
+        let mut checkouts = crate::deps::LinkCheckouts::default();
         for name in names {
             crate::deps::ensure_name(name)?;
             if self.libraries.contains_key(name) {
@@ -195,7 +196,7 @@ impl Plan {
             if !matches!(image.program, Program::External(_)) {
                 return Err(format!("{name} is already handled by the built-in runtime").into());
             }
-            let library = crate::deps::Library::read(input, name, image)?;
+            let library = crate::deps::Library::read(input, name, image, &mut checkouts)?;
             self.libraries.insert(name.clone(), library);
         }
         self.shared = identical_workers(

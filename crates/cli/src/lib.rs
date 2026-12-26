@@ -291,7 +291,11 @@ fn run(binary_name: &str) -> Result<ExitCode> {
         "check" | "inspect" => {
             let project = Project::read(&path, true)?;
             project.check(&path, command == "check" && flag)?;
-            let mut runtime = project.start()?;
+            let mut runtime = if command == "inspect" && flag {
+                project.start_with(&native::Pool::for_json_inspection())?
+            } else {
+                project.start()?
+            };
             runtime.poll()?;
             if command == "inspect" {
                 if let Some(replay) = replay

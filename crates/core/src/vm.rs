@@ -3,6 +3,23 @@ use crate::{Bundle, Host, host::Commands};
 use mlua::{Function, Lua, StdLib, Table, Value, chunk::ChunkMode};
 use std::{cell::Cell, rc::Rc};
 
+// Match Luau's tostring semantics and separators. Write each argument as
+// bytes, avoiding a second, unbounded copy of a potentially large message.
+fn diagnostic_print(lua: &Lua, args: mlua::MultiValue) -> mlua::Result<()> {
+    use std::io::Write;
+    let tostring = lua.globals().get::<Function>("tostring")?;
+    let mut output = std::io::stderr().lock();
+    for (index, value) in args.into_iter().enumerate() {
+        let text = tostring.call::<mlua::LuaString>(value)?;
+        if index != 0 {
+            let _ = output.write_all(b"\t");
+        }
+        let _ = output.write_all(&text.as_bytes());
+    }
+    let _ = output.write_all(b"\n");
+    Ok(())
+}
+
 const MODULES: &[(&str, &str)] = &[
     (
         "./runtime/scope",
@@ -104,7 +121,9 @@ impl Vm {
         ] {
             env.raw_set(key, lua.globals().get::<Value>(key)?)?;
         }
-        if !restricted {
+        if !restricted && host.print_to_stderr {
+            env.raw_set("print", lua.create_function(diagnostic_print)?)?;
+        } else if !restricted {
             env.raw_set("print", lua.globals().get::<Value>("print")?)?;
         }
         let modules = lua.create_table()?;
