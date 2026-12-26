@@ -88,7 +88,9 @@ def toolbar(p):
           <a href="{SKILL}" download>{icon("download")}下载 Skill</a>
         </div>
         <div class="agent-meta"><a href="{START}">llms-quickstart.txt</a>
-          <span>{size:,} 字节</span><a href="{p.markdown}" class="md-link">本页 Markdown</a></div>"""
+          <span>{size:,} 字节</span><a href="{p.markdown}" class="md-link">本页 Markdown</a></div>
+        <div class="trial-intro">{icon("play")}<a href="{DOCS}playground/?example=tickets">试试 AI 写的票价计算器</a>
+          <a href="#两次-ai-试用">查看试用记录 {icon("arrow")}</a></div>"""
     elif p.mode:
         filename = "下载脚本" if p.mode == "script" else "下载工程"
         primary = f'<a href="{download(p.slug, p.mode)}" class="download" download>{icon("download")}{filename}</a>'

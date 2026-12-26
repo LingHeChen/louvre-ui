@@ -138,6 +138,8 @@ def verify_assistant_files(pages, manifest, search, short):
                 elif parts.path:
                     dest = posixpath.normpath(posixpath.join(posixpath.dirname(name), parts.path))
                     check(dest in expected, f"{name}: missing offline reference {url}")
+    check((DOCS / "ai/tickets.luau").read_bytes() == (HERE / "trials/tickets/main.luau").read_bytes(),
+          "The online trial must match the first draft")
     with zipfile.ZipFile(DOCS / "ai/first-drafts.zip") as z:
         check(set(z.namelist()) == {"trials/" + path for path in (*TRIAL_FILES, "LICENSE")},
               "Unexpected trial content")

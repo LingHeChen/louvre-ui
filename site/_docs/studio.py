@@ -35,7 +35,12 @@ def examples(pages, compact):
 def editor(pages, compact=False):
     items = examples(pages, compact)
     samples = {p.slug: {"title": p.full_title, "path": p.path, "code": source_for(p)} for p in items}
-    options = "".join(f'<option value="{p.slug}">{esc(p.full_title)}</option>' for p in items)
+    if not compact:
+        samples["tickets"] = {
+            "title": "AI 初稿 · 票价计算器", "path": "ai",
+            "code": (HERE / "trials/tickets/main.luau").read_text(encoding="utf-8").rstrip(),
+        }
+    options = "".join(f'<option value="{slug}">{esc(item["title"])}</option>' for slug, item in samples.items())
     data = json.dumps(samples, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     first = items[0]
     if compact:

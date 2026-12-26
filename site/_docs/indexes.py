@@ -5,7 +5,7 @@ from catalog import (BASE, DOCS, REPO, STABLE, GROUPS, KIND, Page, ref, listing,
                      code, component, CONTROLS, library, LIBRARIES, reference, REFERENCES)
 from guides import GUIDES
 from release import RELEASE, VERSION
-from agent import START, SKILL, TRIALS, RECIPES, prompt, task_url
+from agent import START, SKILL, TRIALS, TICKETS, RECIPES, prompt, task_url
 
 RULES = f"""{STABLE} 支持 GitHub 直装、`sync`、`analyze` 和 `--optimize`。使用预编译包和默认模式打包无需 Rust。编译原生扩展源码或定制运行时需要 Rust。
 
@@ -65,6 +65,8 @@ def ai_text():
 
 ## 两次 AI 试用
 
+[在线运行票价计算器]({DOCS}playground/?example=tickets) · [直接读取 Luau 初稿]({TICKETS}) · [下载两份初稿和复查步骤]({TRIALS})
+
 同一位编程助手在离线环境中依次完成了两个任务，未读取框架仓库。两份初稿均在 macOS 上通过了 v0.4.0 的 `check`、`inspect` 和 `build`。随后在开发环境中回放了交互。每次发布文档时，工作流还会运行[无窗口回归测试]({REPO}/blob/main/site/_docs/host/tests/ai_trials.rs)。
 
 | 任务 | 查阅的资料 | 回放结果 |
@@ -72,7 +74,7 @@ def ai_text():
 | 票价计算器 | 当时的上手文档，3,728 字节 | 12 步通过。加减票数、勾选导览，检查总价和按钮状态。 |
 | 自动翻页阅读器 | 接着使用本地 Skill，按需查阅 8 篇参考 | 13 步通过。翻页、暂停、卸载与重开，检查页码及按钮状态。 |
 
-[下载两份初稿和复查步骤]({TRIALS})。这是两次具体试用，不能据此推断其他任务的成功率。在线文档会随版本更新。
+这是两次具体试用，不能据此推断其他任务的成功率。在线文档会随版本更新。
 
 ## 示例任务
 
@@ -98,7 +100,8 @@ def make_pages():
     ]
     pages.append(Page("playground", "在线试写", "直接编辑和运行 Luau，体验状态、控件、路由和异步任务。",
         f"在[在线试写]({DOCS}playground/)选择下方示例。网页使用 WebAssembly 运行 Luau 并通过 DOM 显示界面。实际布局和平台能力请用桌面 CLI 验证。\n\n"
-        + listing([p for p in GUIDES + controls if p.mode == "script"]),
+        + listing([p for p in GUIDES + controls if p.mode == "script"])
+        + f"\n- [AI 初稿 · 票价计算器]({TICKETS}) · [在线运行]({DOCS}playground/?example=tickets)\n",
         keywords="playground 在线运行 试用 编辑器 预览 体验 代码 执行 演示 示例"))
     home = Page("", "Louvre UI 文档", "用 Luau 编写桌面界面，由 Rust 和 GPUI 渲染。", f"""## 开始使用
 

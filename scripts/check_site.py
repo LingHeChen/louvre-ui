@@ -60,6 +60,7 @@ def check_playground(browser, url, find, wait):
     state()
     menu = Select(find(".lab-select select"))
     samples = {file.stem: file for file in (SITE / "docs/examples").glob("*.luau")}
+    samples["tickets"] = SITE / "docs/ai/tickets.luau"
     check({item.get_attribute("value") for item in menu.options} == set(samples), "Playground is incomplete")
     for key, sample in sorted(samples.items()):
         menu.select_by_value(key)
@@ -67,6 +68,14 @@ def check_playground(browser, url, find, wait):
         check(find(".code-input").get_property("value") == sample.read_text(encoding="utf-8").rstrip(),
               "Playground differs from downloaded script: " + key)
         check(find(".sim-body > [data-kind]").is_displayed(), "No actual frame in " + key)
+
+    menu.select_by_value("tickets")
+    state()
+    check(not find('[data-control="decrease"]').is_enabled(), "Cannot buy fewer than one ticket")
+    find('[data-control="increase"]').click()
+    wait.until(lambda _: "总价 30 元" in find(".sim-body").text)
+    find('[data-control="guided"] input').click()
+    wait.until(lambda _: "总价 36 元" in find(".sim-body").text)
 
     menu.select_by_value("form")
     state()

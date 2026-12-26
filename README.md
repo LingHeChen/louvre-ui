@@ -16,7 +16,7 @@
 
 - 离线时可[下载 Skill](https://linghechen.github.io/louvre-ui/docs/ai/louvre-ui.zip)，解压并把 `louvre-ui` 文件夹导入支持 Agent Skills 的助手。也可以[按任务选文档并复制](https://linghechen.github.io/louvre-ui/docs/ai/)。
 - [llms.txt](https://linghechen.github.io/louvre-ui/llms.txt) 按主题列出 Markdown，[Button 示例](https://linghechen.github.io/louvre-ui/docs/components/button.md) 提供完整脚本、属性和事件。批量检索可使用 [JSON 清单](https://linghechen.github.io/louvre-ui/docs/manifest.json)、[组件合集](https://linghechen.github.io/louvre-ui/llms-components.txt)或[全文](https://linghechen.github.io/louvre-ui/llms-full.txt)。
-- [两份 AI 初稿与复查步骤](https://linghechen.github.io/louvre-ui/docs/ai/first-drafts.zip) 涵盖单文件计算器和多文件阅读器。对应的[运行时测试](site/_docs/host/tests/ai_trials.rs)会检查金额、翻页和组件卸载。
+- [直接试用 AI 生成的计算器](https://linghechen.github.io/louvre-ui/docs/playground/?example=tickets)。[两份 AI 初稿与复查步骤](https://linghechen.github.io/louvre-ui/docs/ai/first-drafts.zip) 涵盖单文件计算器和多文件阅读器。对应的[运行时测试](site/_docs/host/tests/ai_trials.rs)会检查金额、翻页和组件卸载。
 
 ## 两分钟打开一个窗口
 
