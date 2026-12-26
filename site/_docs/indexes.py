@@ -8,6 +8,7 @@ from release import RELEASE, VERSION
 
 RULES = f"""{STABLE} 支持 GitHub 直装、`sync`、`analyze` 和 `--optimize`。使用预编译包和默认模式打包无需 Rust。编译原生扩展源码或定制运行时需要 Rust。
 
+- 使用正式版时，按手册中的版本标注选择 API。`inspect --replay` 和 `ui.rows` 目前仅在 main 开发版提供。
 - 单文件入口从 `local ui = require("ui")` 开始，返回控件、组件或 `ui.app`。相对导入、自定义脚本、外部资源或需要权限的依赖请使用 `louvre.toml` 项目。
 - 使用 `ui.state` 保存可写状态。需要自动更新的属性直接传状态或 `ui.binding`。`render` 和绑定函数必须只读。保留 `ui.component {{ key, render }}` 返回的对象以便复用。
 - `async` 和 `await` 是全局函数。写 `async(function() ... end)`，其他模块用 `require`。项目依赖要先安装，权限按需声明。

@@ -27,6 +27,8 @@ export type Animation = {
     running: Prop<boolean>?, repeat_forever: boolean?,
 }
 export type Row = { index: number, key: string }
+export type RowData = {key: string, cells: {string}}
+export type Rows = {len: (Rows) -> number}
 export type Props = {
     [number]: Node | string | Binding<Node>,
     id: string?, label: Prop<string>?, text: Prop<string>?, placeholder: string?, document: string?,
@@ -58,6 +60,7 @@ type UI = {
     app: (Options) -> Options, component: (Component | (() -> Node)) -> Node,
     page: (Page) -> Page, route: (Route) -> Route,
     theme: ("light" | "dark" | {[string]: string}) -> (), tokens: () -> {[string]: string},
+    rows: ({RowData}) -> Rows,
     state: <T>(T, string?) -> State<T>, computed: <T>(() -> T) -> Computed<T>,
     memo: <T>(() -> T) -> Computed<T>, binding: <T>(() -> T) -> Binding<T>,
     invalidate: <T>(Computed<T>) -> (), dispose: <T>(Computed<T>) -> (),

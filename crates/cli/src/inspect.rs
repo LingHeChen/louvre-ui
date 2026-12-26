@@ -1,5 +1,7 @@
 //! The inspector omits text, input contents, host data and row values.
+mod replay;
 use louvre_ui::{Node, Runtime, headless::Headless};
+pub(crate) use replay::Replay;
 use serde_json::{Value, json};
 
 pub(super) fn inspect(app: &Runtime, as_json: bool) {

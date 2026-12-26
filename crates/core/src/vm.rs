@@ -139,6 +139,7 @@ impl Vm {
         let bridge = host.install(&lua, &commands)?;
         bundle.install_locations(&lua, &bridge)?;
         bridge.set("threads", threads)?;
+        crate::rows::script::install(&lua, &bridge)?;
         let epoch = std::time::Instant::now();
         bridge.set(
             "monotonic",

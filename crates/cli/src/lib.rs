@@ -39,7 +39,7 @@ Usage (louvre-ui remains available for compatibility)
   louvre sdk [DIRECTORY]                          Install or refresh editor types
   louvre help TOPIC                              Browse modules, dependency commands or GitHub help
   louvre check [PATH] [--types]                   Validate a script, project or plugin
-  louvre inspect [PATH] [--json]                  Inspect the first headless frame
+  louvre inspect [PATH] [--json] [--replay FILE]  Inspect the frame after optional input events
   louvre analyze [PATH] [--json]                  Explain dependencies, pruning and build sizes
   louvre cache stats [--json]                     Inspect local build and worker caches
   louvre cache prune [--dry-run] [--max-mib N]    Remove oldest entries up to a size limit
@@ -233,8 +233,12 @@ fn run(binary_name: &str) -> Result<ExitCode> {
     }
     let mut path: Option<PathBuf> = None;
     let mut flag = false;
-    for arg in args {
-        if !flag
+    let mut replay = None;
+    while let Some(arg) = args.next() {
+        if command == "inspect" && arg == "--replay" && replay.is_none() {
+            let file = args.next().ok_or("--replay expects a JSON file")?;
+            replay = Some(inspect::Replay::read(Path::new(&file))?);
+        } else if !flag
             && ((command == "check" && arg == "--types")
                 || (command == "inspect" && arg == "--json")
                 || (command == "new" && arg == "--plugin"))
@@ -290,6 +294,12 @@ fn run(binary_name: &str) -> Result<ExitCode> {
             let mut runtime = project.start()?;
             runtime.poll()?;
             if command == "inspect" {
+                if let Some(replay) = replay
+                    && let Err(error) = replay.run(&mut runtime)
+                {
+                    let _ = runtime.unmount();
+                    return Err(error);
+                }
                 inspect::inspect(&runtime, flag);
             } else {
                 println!(
