@@ -13,6 +13,7 @@ export function session(box) {
   let inflight = 0;
   let pending = null;
   let lastSource = '';
+  let lastFile = 'main.luau';
 
   function resize() {
     if (!shell.offsetWidth || !stage.clientWidth) return;
@@ -68,7 +69,7 @@ export function session(box) {
     if (++inflight > 48) return fail('操作过快，请重新运行。');
     worker.postMessage({event, id, value, generation});
   }
-  function run(source, bundled = false) {
+  function run(source, bundled = false, filename = 'main.luau') {
     // Bundled examples may share the WASM loader, never a Luau state.
     // Edited and shared code always gets its own worker.
     if (new TextEncoder().encode(source).length > 32768) {
@@ -80,6 +81,7 @@ export function session(box) {
     previousSample = bundled;
     generation++;
     lastSource = source;
+    lastFile = filename;
     box.dataset.state = 'loading';
     status.textContent = '正在加载 Luau…';
     area.hidden = true;
@@ -91,7 +93,7 @@ export function session(box) {
       url.search = new URL(import.meta.url).search;
       const agent = worker || new Worker(url, {type:'module', name:'Louvre UI · Luau'});
       worker = agent;
-      const init = () => agent.postMessage({event:'init', generation, source});
+      const init = () => agent.postMessage({event:'init', generation, source, filename});
       limit(18000, 'Luau 引擎加载超时，请检查网络并重试。');
       agent.onerror = () => {
         if (worker === agent) fail('无法加载 Luau 引擎。请使用支持 WebAssembly 的现代浏览器，或下载脚本在桌面运行。');
@@ -145,7 +147,7 @@ export function session(box) {
   }
   addEventListener('pagehide', stop);
   addEventListener('pageshow', e => {
-    if (e.persisted && lastSource && !box.closest('[hidden]') && box.dataset.state === 'running') run(lastSource, previousSample);
+    if (e.persisted && lastSource && !box.closest('[hidden]') && box.dataset.state === 'running') run(lastSource, previousSample, lastFile);
   });
   return {run, stop, review, fail};
 }

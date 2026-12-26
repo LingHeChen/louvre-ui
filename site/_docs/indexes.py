@@ -106,6 +106,8 @@ def make_pages():
     ]
     pages.append(Page("playground", "在线试写", "直接编辑和运行 Luau，体验状态、控件、路由和异步任务。",
         f"在[在线试写]({DOCS}playground/)选择下方示例。网页使用 WebAssembly 运行 Luau 并通过 DOM 显示界面。实际布局和平台能力请用桌面 CLI 验证。\n\n"
+        "点击「复制给 AI」会将当前脚本、文档链接和验证命令复制到剪贴板。粘贴后再写出具体需求。下载脚本后，在下载目录按文件名运行对应命令。"
+        f"例如下载票价计算器后，执行 `louvre check tickets.luau`，再用 `louvre run tickets.luau` 打开窗口。详见 {ref('桌面 CLI', 'reference/cli')}。\n\n"
         + listing([p for p in GUIDES + controls if p.mode == "script"])
         + f"\n- [AI 初稿 · 票价计算器]({TICKETS}) · [在线运行]({DOCS}playground/?example=tickets)\n",
         keywords="playground 在线运行 试用 编辑器 预览 体验 代码 执行 演示 示例"))

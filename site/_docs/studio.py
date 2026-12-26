@@ -2,7 +2,9 @@
 from html import escape as esc
 import json
 
+from agent import CLI, START
 from catalog import DOCS, HERE
+from release import VERSION
 from widgets import a, icon
 
 
@@ -48,7 +50,8 @@ def editor(pages, compact=False):
     else:
         actions = f"""<button data-action="save">{icon("download")}下载<span>脚本</span></button>
           <button data-action="share" title="分享链接会包含当前代码">{icon("link")}分享</button>"""
-    return f"""<section class="lab{' compact' if compact else ''}" aria-label="在线 Luau 编辑器">
+    return f"""<section class="lab{' compact' if compact else ''}" aria-label="在线 Luau 编辑器"
+      data-guide="{START}" data-docs="{DOCS}" data-version="{VERSION}" data-cli="{CLI}">
       <script type="application/json" class="samples">{data}</script>
       <div class="lab-bar">
         <label class="lab-select">{icon("code")}
@@ -61,7 +64,7 @@ def editor(pages, compact=False):
       </div>
       <div class="lab-panes">
         <div class="source-pane">
-          <div class="pane-tools"><span class="source-name"><i aria-hidden="true"></i>main.luau</span>
+          <div class="pane-tools"><span class="source-name"><i aria-hidden="true"></i><span data-script-name>{first.slug}.luau</span></span>
             <button data-action="reset" title="恢复此示例的原始代码" aria-label="还原代码">{icon("restart")}</button>
             <button data-action="copy" title="复制代码" aria-label="复制编辑器代码">{icon("copy")}</button>
           </div>
@@ -82,18 +85,29 @@ def editor(pages, compact=False):
         </div>
       </div>
       <div class="lab-note"><span>在浏览器本地运行 Luau，使用网页绘制界面。</span>
-        <a href="{DOCS}guides/first-window/">打开原生窗口 {icon('arrow')}</a></div>
+        <div class="lab-next">
+          <button data-action="assistant" title="复制当前源码、文档链接和 CLI 命令到剪贴板">{icon('spark')}复制给 AI</button>
+          <a href="{DOCS + 'guides/first-window/' if compact else '#desktop'}">{'安装桌面 CLI' if compact else '在桌面运行'} {icon('arrow')}</a>
+        </div></div>
       <noscript>在线运行需要 JavaScript 和 WebAssembly。可以复制上方脚本，用桌面 CLI 运行。</noscript>
     </section>"""
 
 
 def playground(pages):
+    commands = (("check", "校验脚本"), ("run", "打开窗口"), ("dev", "热更新"), ("build", "打包应用"))
+    rows = "".join(
+        f'<button class="desktop-command" title="复制命令"><span>{label}</span>'
+        f'<code>{CLI} {cmd} <span data-script-name>first-window.luau</span></code>{icon("copy")}</button>'
+        for cmd, label in commands)
     return f"""<div class="trail">{a(pages[''], '文档')}{icon('chevron')}在线试写</div>
       <div class="studio-title"><h1>在线试写</h1><span class="mode">Luau</span></div>
       <p class="intro">试试预览中的控件，再修改 Luau 代码，点击「运行」查看变化。</p>
       {editor(pages)}
-      <div class="lab-help"><h2>从浏览器到桌面</h2>
-        <p>下载 .luau 脚本后，用{a(pages['guides/first-window'], '桌面 CLI')}打开原生窗口。网页使用同一套 Louvre UI 的 Luau 模块，支持状态、事件、路由和定时器。字体、布局和绘制与 GPUI 可能有差异。</p>
+      <div class="lab-help"><h2 id="desktop" tabindex="-1">从浏览器到桌面</h2>
+        <p>{a(pages['guides/first-window'], '安装桌面 CLI')} 后，点击「下载脚本」。在下载目录打开终端，点击下方命令即可复制。若浏览器改了文件名，请替换命令中的文件名。关闭窗口后再执行下一条命令。</p>
+        <div class="desktop-commands">{rows}</div>
+        <p>点击「复制给 AI」可复制当前代码、文档链接和验证命令。粘贴到助手后，在末尾写下你的需求。网页不会把代码发给模型。</p>
+        <p>网页使用同一套 Louvre UI 的 Luau 模块，支持状态、事件、路由和定时器。字体、布局和绘制与 GPUI 可能有差异。</p>
         <p>在线试写仅支持 32 KiB 内的单个脚本。图片资源、文件、网络、系统服务、Rust 行源和扩展请使用本地项目。分享自定义代码前请移除敏感内容，打开分享链接后需手动运行。</p>
         <a href="{DOCS}lab/licenses.txt">查看运行时许可</a>
       </div>"""

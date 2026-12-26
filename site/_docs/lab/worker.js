@@ -32,7 +32,7 @@ async function accept(message) {
       postMessage({status:'working', generation});
       // Compile as separate chunks. User code never executes in the internal loader's environment.
       const bootstrap = vm.loadstring(runtime, '@louvre.luau', true);
-      const entry = vm.loadstring(message.source, '@main.luau', true);
+      const entry = vm.loadstring(message.source, '@' + message.filename, true);
       [dispatch] = await bootstrap(entry);
       start = performance.now();
     } else {

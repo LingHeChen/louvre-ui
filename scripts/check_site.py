@@ -68,6 +68,10 @@ def check_playground(browser, url, find, wait):
         check(find(".code-input").get_property("value") == sample.read_text(encoding="utf-8").rstrip(),
               "Playground differs from downloaded script: " + key)
         check(find(".sim-body > [data-kind]").is_displayed(), "No actual frame in " + key)
+        check(find(".source-name [data-script-name]").text == key + ".luau", "Wrong script name: " + key)
+        commands = [e.text for e in browser.find_elements("css selector", ".desktop-command code")]
+        check(commands == [f"louvre {action} {key}.luau" for action in ("check", "run", "dev", "build")],
+              "Wrong desktop commands: " + key)
 
     menu.select_by_value("tickets")
     state()
@@ -92,6 +96,18 @@ def check_playground(browser, url, find, wait):
     browser.get(url + "docs/playground/?example=button#code=" + quote(custom))
     state("review")
     check(find(".code-input").get_property("value") == custom, "Shared source was not preserved")
+    # Exercise the fallback, including a review-only shared script, without accessing the OS clipboard.
+    browser.execute_script("Object.defineProperty(navigator, 'clipboard', {value:undefined, configurable:true})")
+    find('[data-action="assistant"]').click()
+    wait.until(lambda _: find("#clipboard").is_displayed())
+    message = find("#clipboard textarea").get_property("value")
+    check(custom in message and "llms-quickstart.txt" in message and "components/button.md" in message
+          and "louvre inspect button.luau --json" in message, "Incomplete prompt for the current script")
+    find("#clipboard [data-close]").click()
+    find(".lab-next a").click()
+    check("#code=" in browser.current_url, "Desktop instructions discarded the shared source")
+    state("review")
+    browser.execute_script("arguments[0].scrollIntoView({block:'center'})", find('[data-action="run"]'))
     find('[data-action="run"]').click()
     state()
     check("review first" in find(".sim-body").text, "Failed to run shared code")
@@ -100,12 +116,12 @@ def check_playground(browser, url, find, wait):
     editor.send_keys("return )")
     find('[data-action="run"]').click()
     state("error")
-    check(find(".sim-warning").text.strip(), "Missing syntax error")
+    check("button.luau" in find(".sim-warning").text, "Missing filename in syntax error")
     find('[data-action="reset"]').click()
     state()
     find(".sim-body button").click()
     wait.until(lambda _: "已收藏 1" in find(".sim-body").text)
-    print(f"Playground: {len(samples)} scripts, form submission, link review, syntax error and reset passed.")
+    print(f"Playground: {len(samples)} scripts, desktop commands, AI prompt, form, link review and error recovery passed.")
 
 
 def check_browser(name):

@@ -67,11 +67,22 @@
 .code-input::selection { background:#5678fc48; color:transparent }
 .code-input:focus-visible { outline:0 }
 .lab-note { font-size:12.5px; color:var(--muted); border-top:1px solid var(--line); padding:12px 16px; flex-wrap:wrap }
-.lab-note a { color:var(--blue); white-space:nowrap }
+.lab-next { display:flex; align-items:center; gap:18px }
+.lab-next button,.lab-next a { display:inline-flex; align-items:center; gap:3px; color:var(--blue); white-space:nowrap; font-weight:550 }
+.lab-next button:hover,.lab-next a:hover { text-decoration:underline; text-underline-offset:3px }
+.lab:not(.highlighted) .lab-next button { display:none }
 .lab-note .icon { width:14px; margin-left:2px }
 .lab-help { margin-top:34px; max-width:78ch; font-size:14.5px; color:var(--muted); line-height:1.85 }
 .lab-help h2 { font-size:20px; margin-bottom:12px; color:var(--ink) }
 .lab-help p { margin-bottom:12px }
+.desktop-commands { border:1px solid var(--line); border-radius:11px; overflow:hidden; margin:16px 0 20px; color:var(--ink) }
+.desktop-command { display:grid; grid-template-columns:94px minmax(0,1fr) 17px; gap:8px; align-items:center; padding:12px 16px; text-align:left; width:100%; background:var(--base) }
+.desktop-command:not(:last-child) { border-bottom:1px solid var(--line) }
+.desktop-command>span,.desktop-command .icon { font-size:13px; color:var(--muted) }
+.desktop-command code { font:500 13.5px/1.6 var(--mono); overflow-wrap:anywhere }
+.desktop-command:hover { background:var(--shade) }
+.desktop-command:focus-visible { outline-offset:-3px }
+.desktop-command:hover .icon,.desktop-command:focus-visible .icon { color:var(--blue) }
 .lab-help a { color:var(--blue); text-underline-offset:3px; text-decoration:underline }
 .runtime { display:flex; flex:1; min-width:0; min-height:var(--pane-height); max-height:max(650px,var(--pane-height)); overflow:auto }
 .sim { overflow:hidden; min-width:0; width:100%; display:flex; flex-direction:column; color:var(--muted) }
@@ -162,7 +173,13 @@
   .lab-select { width:100% }
   .lab-select select { width:100% }
   .lab-note { padding:12px; font-size:12px }
-  .lab-note a { width:100% }
+  .lab-next { width:100%; justify-content:space-between; gap:5px }
+  .lab-next a,.lab-next button { min-height:30px }
+  .desktop-command { grid-template-columns:minmax(0,1fr) 18px; gap:1px 5px; padding:10px 12px }
+  .desktop-command .icon { grid-column:2; grid-row:1/3 }
+  .desktop-command code { grid-column:1; font-size:12.5px }
+  .source-name { font-size:11px; gap:5px }
+  .edited .source-name::after { content:"●"; font-size:9px }
   .pane-tools { padding:6px 12px; font-size:12px }
   .lab-editor { min-height:255px }
   .sim-view { margin:15px }
