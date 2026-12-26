@@ -183,3 +183,19 @@ louvre cache prune --max-mib 512 --dry-run
 打包时会编译保留的应用、依赖与插件代码，嵌入需要的原生程序及许可，保留已解析的模块顺序、入口、插槽和获准的能力。主程序与插件代码按包去重，同一插件的多个入口共享一份代码。自定义命令、编辑器类型文件、停用插件和项目中的其他文件不会整体复制到应用。源码里实际使用的字符串和其他常量可能存在于字节码中，请勿嵌入机密。应用内的数据校验只用于发现损坏。
 
 打包后可以单独移动应用，接收者无需安装 CLI 或 Rust。在 macOS 上需要保留完整的 `.app` 目录。输出也支持 `--louvre-check` 以无窗口方式加载首帧、`--louvre-inspect` 导出布局、`--louvre-licenses` 查看随附许可。macOS 可运行 `Notes.app/Contents/MacOS/LouvreRuntime --louvre-check`。
+
+## 在无窗口模式下重放事件
+
+开发版的 `louvre inspect` 支持显式传入事件文件。以下示例在仓库根目录执行，保存为 `click.json` 后运行 `louvre inspect examples/hello.luau --replay click.json --json`。
+
+```json
+[
+  {"op":"press","id":"increment"},
+  {"op":"expect","id":"value","text":"已点击 1 次"}
+]
+```
+
+- `press`、`submit` 使用控件 id。`input` 还需要完整的 text 字符串，`value` 需要滑块的数值 value，`row` 接收从 1 开始的 index 和稳定的 key。`shortcut` 使用 chord。
+- `expect` 要求指定 id 存在，可以对 text、checked、disabled 或 value 作等值检查。指定 `present: false` 时仅检查控件已移除。默认立即检查，等待异步结果可加 `timeout_ms`，最长 30000 毫秒。
+- 文件上限 1 MiB，支持 1 至 1024 步，累计等待预算 120 秒。断言失败会报告步骤和控件 id 并以非零状态退出。检查器不会输出文本值。脚本自己产生的错误和日志仍可能包含数据。
+- 输入走 Luau 事件分发，使用与 inspect 相同的预览环境。这些事件会执行应用代码及已允许的原生扩展，只运行信任的项目和测试文件。真实系统输入法、窗口和 GPU 绘制仍需在桌面测试。
