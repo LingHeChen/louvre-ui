@@ -2,7 +2,7 @@
 
 用 Luau 写原生桌面界面，保存脚本后预览变化。Louvre UI 的预编译 CLI 内置 Luau 和 GPUI，运行、调试和默认打包无需安装 Rust、Node.js 或 Luau 解释器。需要接入本地引擎时，可以在 Rust 宿主中注册数据、系统能力和后台任务。
 
-[下载 v0.4.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) · [CLI 手册](docs/CLI.md) · [按需打包与包体分析](docs/OPTIMIZATION.md) · [标准库与权限](docs/STANDARD-LIBRARY.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
+[项目主页](https://linghechen.github.io/louvre-ui/) · [交互示例](https://linghechen.github.io/louvre-ui/#examples) · [下载 v0.4.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0) · [CLI 手册](docs/CLI.md) · [按需打包与包体分析](docs/OPTIMIZATION.md) · [标准库与权限](docs/STANDARD-LIBRARY.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
 
 ## 两分钟打开一个窗口
 

@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Louvre UI · 用 Luau 构建原生桌面应用</title>
+  <meta name="description" content="Louvre UI 是由 Rust 和 GPUI 驱动的原生桌面 UI 框架。用 Luau 编写界面，保存即预览，在 macOS、Windows 和 Linux 上构建独立应用。">
+  <meta name="theme-color" content="#fbfbf8">
+  <link rel="canonical" href="https://linghechen.github.io/louvre-ui/">
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/newsreader-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://linghechen.github.io/louvre-ui/">
+  <meta property="og:title" content="Louvre UI · 用 Luau 构建原生桌面应用">
+  <meta property="og:description" content="Rust 与 GPUI 驱动。一个脚本起步，保存即预览，一条命令打包。">
+  <meta property="og:image" content="https://linghechen.github.io/louvre-ui/assets/preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Louvre UI · 用 Luau 构建原生桌面应用">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="styles.css">
+  <noscript><style>.demo, .commands .tabs { display: none; }</style></noscript>
+  <script defer src="site.js"></script>
+</head>
+<body id="top">
+  <a class="skip" href="#main" data-en="Skip to main content">跳到主要内容</a>
+  <header>
+    <div class="wrap nav">
+      <a class="wordmark" href="#top"><img src="assets/mark.svg" width="38" height="32" alt="">Louvre UI</a>
+      <nav id="nav" aria-label="网站导航" data-label="Main navigation">
+        <a href="#features" data-en="Features">功能特性</a>
+        <a href="#examples" data-en="Examples">交互示例</a>
+        <a href="#start" data-en="Quick start">快速开始</a>
+        <a href="https://github.com/LingHeChen/louvre-ui/tree/v0.4.0/docs"><span data-en="Docs">文档</span><svg class="icon out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
+      </nav>
+      <div class="utilities">
+        <button type="button" id="language" lang="en" aria-label="English" hidden><svg class="icon globe" aria-hidden="true"><use href="assets/icons.svg#globe"/></svg><span>EN</span></button>
+        <button type="button" id="theme" aria-label="切换深色与浅色外观" data-label="Toggle dark appearance" aria-pressed="false" hidden><svg class="icon sun" aria-hidden="true"><use href="assets/icons.svg#sun"/></svg><svg class="icon moon" aria-hidden="true"><use href="assets/icons.svg#moon"/></svg></button>
+        <span class="rule"></span>
+        <a class="github" href="https://github.com/LingHeChen/louvre-ui" aria-label="GitHub"><svg class="icon github" aria-hidden="true"><use href="assets/icons.svg#github"/></svg><span>GitHub</span></a>
+        <button type="button" id="menu" aria-controls="nav" aria-expanded="false" aria-label="导航菜单" data-label="Navigation menu" hidden><svg class="icon menu" aria-hidden="true"><use href="assets/icons.svg#menu"/></svg><svg class="icon close" aria-hidden="true"><use href="assets/icons.svg#close"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="brand">
+      <div class="wrap hero-inner">
+        <div class="hero-copy">
+          <a class="release" href="https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0">
+            <span>v0.4.0</span><span data-en="Release notes">发布说明</span><svg class="icon arrow" aria-hidden="true"><use href="assets/icons.svg#arrow"/></svg>
+          </a>
+          <h1 id="brand">Louvre <em>UI</em></h1>
+          <p class="tagline" data-en="Native desktop apps in Luau">用 Luau 构建原生桌面应用</p>
+          <p class="intro" data-en="Write a Luau script, see changes on save, and ship a standalone app in one command. Powered by Rust and GPUI.">由 Rust 和 GPUI 驱动的桌面 UI 框架。从一个 Luau 脚本开始，保存即预览，一条命令打包成独立应用。</p>
+          <div class="actions">
+            <a class="button primary" href="#start"><span data-en="Get started">快速开始</span><svg class="icon arrow" aria-hidden="true"><use href="assets/icons.svg#arrow"/></svg></a>
+            <a class="button secondary" href="https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0" data-download><svg class="icon download" aria-hidden="true"><use href="assets/icons.svg#download"/></svg><span data-en="Download CLI">下载 CLI</span></a>
+          </div>
+          <ul class="platforms" aria-label="支持的平台" data-label="Supported platforms">
+            <li><svg class="icon apple" aria-hidden="true"><use href="assets/icons.svg#apple"/></svg> macOS</li>
+            <li><svg class="icon windows" aria-hidden="true"><use href="assets/icons.svg#windows"/></svg> Windows</li>
+            <li><svg class="icon linux" aria-hidden="true"><use href="assets/icons.svg#linux"/></svg> Linux</li>
+          </ul>
+        </div>
+        <div class="illustration" aria-hidden="true">
+          <img src="assets/cour-napoleon.webp" srcset="assets/cour-napoleon-870.webp 870w, assets/cour-napoleon.webp 1536w"
+            sizes="(max-width: 760px) 100vw, (min-width: 1600px) 1000px, 60vw" fetchpriority="high" alt="" width="1536" height="1024">
+        </div>
+      </div>
+    </section>
+
+    <section id="features" aria-label="功能特性" data-label="Features">
+      <div class="wrap features">
+        <article>
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <path d="m20 3 17 9-17 9-17-9Z" fill="var(--wash)"/><path d="m3 20 17 9 17-9M3 28l17 9 17-9"/>
+          </svg>
+          <h2 data-en="Native rendering">原生渲染</h2>
+          <p data-en="GPUI draws controls directly on the GPU. No embedded web browser.">GPUI 直接调用 GPU 绘制控件，无需内嵌浏览器。</p>
+        </article>
+        <article>
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <path d="M22.8 2 6 23h12l-1.5 15L34 16H21.5Z" fill="var(--wash)"/>
+          </svg>
+          <h2 data-en="Hot reload">脚本热更新</h2>
+          <p data-en="Save to refresh the window. Keep named state and recover from errors in place.">保存后自动刷新，保留命名状态。代码出错时仍可使用原窗口。</p>
+        </article>
+        <article>
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <path d="M7 7h9a4.5 4.5 0 1 1 8 0h8v9a4.5 4.5 0 1 0 0 8v9h-9a4.5 4.5 0 1 0-8 0H7v-9a4.5 4.5 0 1 1 0-8Z" fill="var(--wash)" transform="translate(0 1)"/>
+          </svg>
+          <h2 data-en="Lua &amp; Rust">Lua 与 Rust 扩展</h2>
+          <p data-en="Use Lua libraries and Rust workers together. Lock dependencies for your team.">复用 Lua 库，接入 Rust 原生扩展，用锁文件同步依赖版本。</p>
+        </article>
+        <article>
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <path d="m20 2 15 8.5v18L20 37 5 28.5v-18Z"/><path d="M20 19 5 10.5 20 2l15 8.5Z" fill="var(--wash)"/>
+            <path d="M20 19v18m-8-31 16 8.5v6"/>
+          </svg>
+          <h2 data-en="Standalone builds">独立打包</h2>
+          <p data-en="The CLI bundles Luau bytecode and the native runtime. Ship a self-contained app.">CLI 将字节码和运行时一起打包，用户无需另装开发环境。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="wrap chapter" id="examples" aria-labelledby="example-title">
+      <div class="chapter-head">
+        <div>
+          <p class="eyebrow">Examples</p>
+          <h2 id="example-title" data-en="One script, one window.">一个脚本，一个窗口</h2>
+        </div>
+        <p data-en="Try the controls in a browser preview. Download the same Luau script to run it as a native window.">在网页预览中试试控件。下载对应的 Luau 脚本，就能在桌面打开原生窗口。</p>
+      </div>
+      <div class="studio">
+        <div class="bar">
+          <div class="tabs" role="group" aria-label="示例" data-label="Examples">
+            <a href="examples/counter.luau" data-demo="counter" aria-current="true" data-en="Counter">计数器</a>
+            <a href="examples/greeting.luau" data-demo="greeting" data-en="Text input">文本输入</a>
+            <a href="examples/slider.luau" data-demo="slider" data-en="Slider">滑块</a>
+          </div>
+          <a id="script-download" class="text-link" href="examples/counter.luau" download><svg class="icon download" aria-hidden="true"><use href="assets/icons.svg#download"/></svg><span data-en="Download script">下载脚本</span></a>
+        </div>
+        <div class="demo">
+          <div class="source">
+            <div class="pane-head"><span><svg class="icon code" aria-hidden="true"><use href="assets/icons.svg#code"/></svg><span id="filename">counter.luau</span></span>
+              <button type="button" class="icon-button" aria-label="复制代码" data-label="Copy code" data-copy="source" hidden><svg class="icon copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg><svg class="icon check" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></button>
+            </div>
+            <pre tabindex="0" aria-label="示例源代码" data-label="Source code"><code id="source"></code></pre>
+          </div>
+          <div class="preview">
+            <div class="pane-head">
+              <span class="live" data-en="Browser preview">网页预览</span>
+              <button type="button" id="restart" class="icon-button" aria-label="重置示例" data-label="Reset demo" hidden><svg class="icon restart" aria-hidden="true"><use href="assets/icons.svg#restart"/></svg></button>
+            </div>
+            <div class="stage">
+              <div class="window">
+                <div class="window-top"><span aria-hidden="true"></span><span id="window-title">Counter</span></div>
+                <div id="counter" class="screen">
+                  <output id="count" aria-live="polite">0</output>
+                  <button type="button" id="increment">+ 1</button>
+                </div>
+                <div id="greeting" class="screen" hidden>
+                  <output id="message" for="name">Bonjour, Louvre!</output>
+                  <input type="text" id="name" aria-label="Name" autocomplete="off" value="Louvre" placeholder="Your name">
+                </div>
+                <div id="slider" class="screen" hidden>
+                  <output id="percent" for="volume">Volume 60%</output>
+                  <input type="range" id="volume" aria-label="Volume" value="60" min="0" max="100">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="measurements" aria-labelledby="data-title">
+      <div class="wrap">
+        <div class="measure-head">
+          <h2 id="data-title" data-en="Development build benchmarks">开发版实测</h2>
+          <a class="text-link" href="https://github.com/LingHeChen/louvre-ui/blob/main/docs/OPTIMIZATION.md"><span data-en="Benchmark details">查看测试方法</span><svg class="icon out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
+        </div>
+        <dl class="numbers">
+          <div><dt data-en="Hello app size">Hello 应用体积</dt><dd>4.65 <span>MiB</span></dd></div>
+          <div><dt data-en="Receipts app size">票据核对应用体积</dt><dd>6.31 <span>MiB</span></dd></div>
+          <div><dt data-en="Hot reload">项目热更新</dt><dd>16.61 <span>ms</span></dd></div>
+          <div><dt data-en="Rebuild after editing">修改模块后打包</dt><dd>88.89 <span>ms</span></dd></div>
+        </dl>
+        <p data-en="Apple M4 · macOS · default build. Timings are medians of nine warm runs on the receipts example. Reload ends at the Reloaded log. Figures refer to main. The v0.4.0 release may differ.">Apple M4 · macOS · 默认构建。耗时取票据核对示例预热后 9 次的中位数，热更新计至 Reloaded 日志。数据基于 main 分支，发布版 v0.4.0 的表现会有所不同。</p>
+      </div>
+    </section>
+
+    <section class="wrap chapter getting-started" id="start" aria-labelledby="start-title">
+      <div class="welcome">
+        <p class="eyebrow">Quick start</p>
+        <h2 id="start-title" data-en="Open your first window.">打开第一个窗口</h2>
+        <p data-en="Download and extract the v0.4.0 CLI for your system. Open a terminal in that folder. No Rust, Node.js or Luau installation needed.">下载适合你系统的 v0.4.0 CLI，解压后在该目录打开终端。无需安装 Rust、Node.js 或 Luau。</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0" data-download><svg class="icon download" aria-hidden="true"><use href="assets/icons.svg#download"/></svg><span data-en="Download CLI">下载 CLI</span></a>
+          <a class="text-link" href="https://github.com/LingHeChen/louvre-ui/blob/v0.4.0/docs/CLI.md"><span data-en="CLI reference">CLI 手册</span><svg class="icon out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
+        </div>
+      </div>
+      <div class="commands">
+        <noscript><p>Windows PowerShell 请把下方命令中的 <code>./louvre-ui</code> 换成 <code>.\louvre-ui.exe</code>。</p></noscript>
+        <div class="tabs" role="group" aria-label="操作系统" data-label="Operating system">
+          <button type="button" data-os="macos" aria-pressed="true">macOS</button>
+          <button type="button" data-os="windows" aria-pressed="false">Windows</button>
+          <button type="button" data-os="linux" aria-pressed="false">Linux</button>
+        </div>
+        <p data-en="1. Run the example. Edit its button text and save to refresh.">1. 运行示例，修改按钮文案并保存即可看到变化。</p>
+        <div class="shell">
+          <code id="dev">./louvre-ui dev examples/hello.luau</code>
+          <button type="button" class="icon-button" data-copy="dev" aria-label="复制开发命令" data-label="Copy dev command" hidden><svg class="icon copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg><svg class="icon check" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></button>
+        </div>
+        <p data-en="2. Close the window, then build a standalone app.">2. 关闭示例窗口，打包独立应用。</p>
+        <div class="shell">
+          <code id="build">./louvre-ui build examples/hello.luau</code>
+          <button type="button" class="icon-button" data-copy="build" aria-label="复制打包命令" data-label="Copy build command" hidden><svg class="icon copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg><svg class="icon check" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></button>
+        </div>
+        <p class="tip"><span data-en="Output">生成文件</span> <code id="output">examples/dist/hello.app</code></p>
+      </div>
+    </section>
+
+  </main>
+  <footer>
+    <div class="wrap footer">
+      <a class="wordmark" href="#top"><img src="assets/mark.svg" width="32" height="26" alt="">Louvre UI</a>
+      <a href="https://github.com/LingHeChen/louvre-ui/blob/main/LICENSE">MITNC-1.0</a>
+      <a href="https://github.com/LingHeChen/louvre-ui/issues" data-en="Issues">问题反馈</a>
+      <a href="https://github.com/LingHeChen/louvre-ui" class="text-link">GitHub <svg class="icon out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
+      <a class="back" href="#top" aria-label="返回顶部" data-label="Back to top"><svg class="icon arrow" aria-hidden="true"><use href="assets/icons.svg#arrow"/></svg></a>
+    </div>
+  </footer>
+  <dialog id="downloads" aria-labelledby="download-title">
+    <div class="dialog-content">
+      <div class="dialog-title">
+        <h2 id="download-title" data-en="Download Louvre UI">下载 Louvre UI</h2>
+        <button type="button" class="icon-button" id="dismiss" aria-label="关闭" data-label="Close"><svg class="icon close" aria-hidden="true"><use href="assets/icons.svg#close"/></svg></button>
+      </div>
+      <p data-en="v0.4.0 · Choose your platform and processor.">v0.4.0 · 选择系统和处理器架构</p>
+      <ul>
+        <li><a href="https://github.com/LingHeChen/louvre-ui/releases/download/v0.4.0/louvre-ui-0.4.0-macos-arm64.tar.gz"><svg class="icon apple" aria-hidden="true"><use href="assets/icons.svg#apple"/></svg><span>macOS <small>Apple Silicon</small></span><span>22.3 MiB</span><svg class="icon download" aria-hidden="true"><use href="assets/icons.svg#download"/></svg></a></li>
+        <li><a href="https://github.com/LingHeChen/louvre-ui/releases/download/v0.4.0/louvre-ui-0.4.0-macos-x64.tar.gz"><svg class="icon apple" aria-hidden="true"><use href="assets/icons.svg#apple"/></svg><span>macOS <small>Intel</small></span><span>22.8 MiB</span><svg class="icon download" aria-hidden="true"><use href="assets/icons.svg#download"/></svg></a></li>
+        <li><a href="https://github.com/LingHeChen/louvre-ui/releases/download/v0.4.0/louvre-ui-0.4.0-windows-x64.zip"><svg class="icon windows" aria-hidden="true"><use href="assets/icons.svg#windows"/></svg><span>Windows <small>x64</small></span><span>28.4 MiB</span><svg class="icon download" aria-hidden="true"><use href="assets/icons.svg#download"/></svg></a></li>
+        <li><a href="https://github.com/LingHeChen/louvre-ui/releases/download/v0.4.0/louvre-ui-0.4.0-linux-x64.tar.gz"><svg class="icon linux" aria-hidden="true"><use href="assets/icons.svg#linux"/></svg><span>Linux <small>x64</small></span><span>39.4 MiB</span><svg class="icon download" aria-hidden="true"><use href="assets/icons.svg#download"/></svg></a></li>
+      </ul>
+      <p class="note" data-en="The v0.4.0 command is louvre-ui. The development branch adds louvre, sync and analyze.">v0.4.0 使用 louvre-ui 命令。louvre 主命令及 sync、analyze 已在开发分支提供。</p>
+      <p class="note" data-en="These builds are unsigned and unnotarized. Your system may display a warning. Verify the SHA-256 checksum before use.">当前安装包未做发行签名或公证，系统可能提示未知发布者。使用前请核对 SHA-256。</p>
+      <div class="dialog-links">
+        <a class="text-link" href="https://github.com/LingHeChen/louvre-ui/releases/download/v0.4.0/SHA256SUMS">SHA-256 <svg class="icon download" aria-hidden="true"><use href="assets/icons.svg#download"/></svg></a>
+        <a class="text-link" href="https://github.com/LingHeChen/louvre-ui/releases/tag/v0.4.0"><span data-en="Release notes">发布说明</span><svg class="icon out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
+      </div>
+    </div>
+  </dialog>
+  <div id="feedback" role="status"></div>
+</body>
+</html>
