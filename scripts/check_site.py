@@ -1,5 +1,6 @@
-"""Offline checks for the static website, including GitHub Pages subpath hosting."""
+"""Static checks use stdlib. Add --browser chrome or firefox with Selenium installed."""
 
+import argparse
 from html.parser import HTMLParser
 from pathlib import Path
 import re
@@ -45,7 +46,94 @@ class Page(HTMLParser):
             self.references.append(path[len("/louvre-ui/"):])
 
 
+def check_browser(name):
+    """Serve the site in its production subdirectory and use a fresh profile."""
+    from functools import partial
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+    from shutil import copytree
+    from tempfile import TemporaryDirectory
+    from threading import Thread
+    from selenium import webdriver
+    from selenium.webdriver.common.by import By
+    from selenium.webdriver.common.keys import Keys
+    from selenium.webdriver.support.ui import WebDriverWait
+
+    options = webdriver.ChromeOptions() if name == "chrome" else webdriver.FirefoxOptions()
+    options.add_argument("--headless")
+    launch = webdriver.Chrome if name == "chrome" else webdriver.Firefox
+    with TemporaryDirectory() as root, launch(options=options) as browser:
+        copytree(SITE, Path(root) / "louvre-ui")
+        handler = partial(SimpleHTTPRequestHandler, directory=root)
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                url = f"http://127.0.0.1:{server.server_port}/louvre-ui/"
+                browser.set_window_size(1366, 900)
+                browser.get(url)
+                wait = WebDriverWait(browser, 10)
+
+                def find(selector):
+                    return browser.find_element(By.CSS_SELECTOR, selector)
+
+                def center(section):
+                    browser.execute_script(
+                        "arguments[0].scrollIntoView({block:'center', behavior:'instant'})", find(section)
+                    )
+
+                def fits():
+                    return browser.execute_script(
+                        "return document.documentElement.scrollWidth <= window.innerWidth"
+                    )
+
+                wait.until(lambda _: find("#source .line").is_displayed())
+                check(fits() and find(".illustration img").get_property("naturalWidth"),
+                      "Landing page overflow or missing illustration")
+                find("#language").click()
+                check(find("html").get_attribute("lang") == "en", "Language did not change")
+                find("#theme").click()
+                check(find("html").get_attribute("data-theme") == "dark", "Theme did not change")
+                find("[data-download]").click()
+                wait.until(lambda _: find("#downloads").is_displayed(), "Download dialog did not open")
+                browser.switch_to.active_element.send_keys(Keys.ESCAPE)
+                wait.until(lambda _: not find("#downloads").is_displayed())
+
+                center(".studio")
+                for demo in sorted((SITE / "examples").glob("*.luau")):
+                    find(f'[data-demo="{demo.stem}"]').click()
+                    code = demo.read_text(encoding="utf-8").rstrip()
+                    wait.until(lambda _: find("#source").get_property("textContent") == code)
+                    check(find("#script-download").get_attribute("href") == url + "examples/" + demo.name,
+                          f"Wrong download for {demo.name}")
+                    wait.until(lambda _: find("#" + demo.stem).is_displayed())
+                    if demo.stem == "counter":
+                        find("#increment").click()
+                        check(find("#count").text == "1", "Counter did not increment")
+                        find("#restart").click()
+                        check(find("#count").text == "0", "Counter did not reset")
+                    elif demo.stem == "greeting":
+                        find("#name").send_keys(" UI")
+                        check(find("#message").text == "Bonjour, Louvre UI!", "Text binding failed")
+                    elif demo.stem == "slider":
+                        find("#volume").send_keys(Keys.END)
+                        check("100%" in find("#percent").text, "Slider binding failed")
+                center(".commands")
+                for system, suffix in (("windows", ".exe"), ("linux", "hello"), ("macos", ".app")):
+                    find(f'[data-os="{system}"]').click()
+                    check(find("#output").text.endswith(suffix), f"Wrong output for {system}")
+                browser.set_window_size(500, 860)
+                center("header")
+                wait.until(lambda _: find("#menu").is_displayed())
+                find("#menu").click()
+                check(fits() and find("#nav").is_displayed(), "Mobile navigation failed")
+                print(f"{name} {browser.capabilities['browserVersion']}: desktop and narrow layouts passed")
+            finally:
+                server.shutdown()
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", action="append", choices=("chrome", "firefox"), default=[])
+    args = parser.parse_args()
     page = Page()
     page.feed((SITE / "index.html").read_text(encoding="utf-8"))
     page.close()
@@ -80,6 +168,8 @@ def main():
         check(not file.is_symlink(), f"Symlink in site: {file}")
     print(f"Verified {len(page.demos)} examples, {len(downloads)} downloads, "
           f"{len(page.references)} links and references.")
+    for name in args.browser:
+        check_browser(name)
 
 
 if __name__ == "__main__":

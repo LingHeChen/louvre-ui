@@ -20,7 +20,7 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,6 +29,14 @@ jobs:
         run: |
           node --check site/site.js
           python3 -B scripts/check_site.py
+      - name: Exercise downloads, examples and navigation in Chrome and Firefox
+        env:
+          SE_OFFLINE: 'true'
+          SE_AVOID_STATS: 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/site-test"
+          "$RUNNER_TEMP/site-test/bin/pip" install --disable-pip-version-check --only-binary=:all: selenium==4.38.0
+          "$RUNNER_TEMP/site-test/bin/python" -B scripts/check_site.py --browser chrome --browser firefox
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
