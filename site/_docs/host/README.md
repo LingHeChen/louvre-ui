@@ -1,6 +1,6 @@
 # Louvre UI · Rust 宿主示例
 
-本工程固定使用 [Louvre UI b3e37b8](https://github.com/LingHeChen/louvre-ui/tree/b3e37b8)，首次运行由 Cargo 取得依赖。请先安装 Rust stable、本机编译工具链和 GPUI 所需的桌面库。各平台环境可参考[开发手册](https://linghechen.github.io/louvre-ui/docs/reference/development/)。
+本工程固定使用 [Louvre UI v0.5.0](https://github.com/LingHeChen/louvre-ui/tree/v0.5.0)，首次运行由 Cargo 取得依赖。请先安装 Rust stable、本机编译工具链和 GPUI 所需的桌面库。各平台环境可参考[开发手册](https://linghechen.github.io/louvre-ui/docs/reference/development/)。
 
 在解压出的工程目录执行任意一条命令。
 

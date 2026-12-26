@@ -5,15 +5,14 @@ import re
 
 from components import HERE, ROOT, CONTROLS, BY_NAME
 from modules import LIBRARIES
+from release import RELEASE, REPO, VERSION
 
 BASE = "https://linghechen.github.io/louvre-ui/"
 DOCS = BASE + "docs/"
-REPO = "https://github.com/LingHeChen/louvre-ui"
-RELEASE = REPO + "/releases/tag/v0.4.0"
 GROUPS = {"guides": "使用指南", "components": "组件", "modules": "模块与扩展", "reference": "参考手册", "ai": "AI 入口"}
 KIND = {"script": "单文件", "project": "Luau 项目", "rust": "Rust 宿主"}
-STABLE = "已发布的 v0.4.0 使用 `louvre-ui`。开发分支 main 可用 `louvre` 和兼容入口 `louvre-ui`。"
-MAIN = "本文按 main 分支编写。已发布的 v0.4.0 使用 `louvre-ui` 和 `install`。GitHub 直装、新版锁文件、`sync`、`analyze` 和 `--optimize` 需要开发版。"
+STABLE = f"{VERSION} 的主命令是 `louvre`，旧脚本可继续使用 `louvre-ui`。"
+EDITION = f"[Louvre UI {VERSION}]({RELEASE}) · 主命令 `louvre` · 兼容入口 `louvre-ui`"
 
 
 def md_url(path):
@@ -34,7 +33,9 @@ def source(path, lang=None):
 
 def src_url(path):
     relative = path.relative_to(ROOT)
-    return f"{REPO}/{'tree' if path.is_dir() else 'blob'}/main/{relative.as_posix()}"
+    # The online manual and its samples can be published after the tagged SDK.
+    ref = "main" if relative.parts[0] in ("site", "docs") else VERSION
+    return f"{REPO}/{'tree' if path.is_dir() else 'blob'}/{ref}/{relative.as_posix()}"
 
 
 def example_file(slug, mode):
@@ -117,7 +118,7 @@ def sample(slug, title, mode, file, expectation=""):
 
 """
     if mode == "rust":
-        src += f"""需要 Rust 宿主，单独执行下面的 Luau 脚本无法得到完整效果。三个示例共用一个 Cargo 工程。工程锁定了 [Louvre UI b3e37b8]({REPO}/tree/b3e37b8)。
+        src += f"""需要 Rust 宿主，单独执行下面的 Luau 脚本无法得到完整效果。三个示例共用一个 Cargo 工程。工程锁定了 [Louvre UI {VERSION}]({REPO}/tree/{VERSION})。
 
 ### src/{slug}.luau
 {source(file)}
@@ -141,7 +142,7 @@ def sample(slug, title, mode, file, expectation=""):
         src += source(file) + "\n"
         setup = f"保存为 `{filename}`，在脚本所在目录运行。"
         target = filename
-    commands = "\n".join([f"louvre-ui {cmd} {target}" for cmd in ("check", "run", "dev", "build")])
+    commands = "\n".join([f"louvre {cmd} {target}" for cmd in ("check", "run", "dev", "build")])
     src += f"""## 运行与打包
 
 {setup}下列命令假设已将[桌面 CLI]({RELEASE}) 所在目录加入 PATH。按需逐条执行。
@@ -172,7 +173,7 @@ def component(c):
 
 
 def library(lib):
-    body = f"> {MAIN}\n\n"
+    body = f"> {EDITION}\n\n"
     if lib.install:
         body += f"""## 安装
 
@@ -247,6 +248,6 @@ def reference(key):
         return f"]({target}{suffix})"
 
     body = re.sub(r"\]\(([^)\s]+)\)", replace, source_text)
-    body = f"> {MAIN} [查看仓库原文]({src_url(path)})\n\n" + body + "\n"
+    body = f"> {EDITION} [查看仓库原文]({src_url(path)})\n\n" + body + "\n"
     return Page("reference/" + key.lower(), title, summary, body, section="参考手册",
                 keywords=key + (" 打包 下载 命令行 CLI check dev build inspect" if key == "CLI" else ""), related=("guides/first-window", "modules", "components"))

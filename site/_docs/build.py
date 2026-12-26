@@ -10,6 +10,7 @@ import zipfile
 from catalog import HERE, ROOT, BASE, DOCS, CONTROLS, LIBRARIES, REPO, download, screenshot
 from indexes import make_pages, collection, llms
 from render import render_page
+from release import DOWNLOAD, RELEASE, VERSION
 
 SITE = HERE.parent
 OUT = ROOT / "target" / "site"
@@ -53,6 +54,7 @@ def examples(docs):
 def manifest(pages, entries):
     return {
         "schema": 1,
+        "version": VERSION, "release": RELEASE, "checksums": DOWNLOAD + "/SHA256SUMS",
         "name": "Louvre UI", "language": "zh-CN", "site": DOCS, "repository": REPO,
         "llms": BASE + "llms.txt", "full_text": BASE + "llms-full.txt",
         "component_text": BASE + "llms-components.txt",

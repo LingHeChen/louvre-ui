@@ -2,7 +2,8 @@
 from html import escape as esc
 import struct
 
-from catalog import HERE, BASE, DOCS, GROUPS, KIND, REPO, RELEASE, download, screenshot
+from catalog import HERE, BASE, DOCS, GROUPS, KIND, download, screenshot
+from release import REPO, RELEASE, VERSION
 from indexes import grouped
 
 ICONS = {"guides": "book", "components": "components", "modules": "box", "reference": "file", "ai": "spark"}
@@ -161,7 +162,7 @@ def page_title(p, pages):
 
 def footer(pages):
     return f"""<footer>
-      <div><strong>Louvre UI</strong><a href="{REPO}/blob/main/LICENSE">MITNC-1.0</a></div>
+      <div><strong>Louvre UI</strong><a href="{REPO}/blob/{VERSION}/LICENSE">MITNC-1.0</a></div>
       <div>{a(pages['ai'], "AI 入口")}<a href="{BASE}llms.txt">llms.txt</a><a href="{REPO}">GitHub {icon('out')}</a></div>
     </footer>"""
 

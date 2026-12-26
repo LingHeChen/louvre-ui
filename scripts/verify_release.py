@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-from smoke_cli import ROOT, WIN, require
+from smoke_cli import ROOT, WIN, call, isolated, require
 from smoke_packages import verify
 from smoke_stdlib import verify as verify_stdlib
 from smoke_profiles import verify as verify_profiles
@@ -64,18 +64,30 @@ def main():
             sha, file = line.split("  ")
             require(file not in checks and re.fullmatch(r"[0-9a-f]{64}", sha), "bad checksum entry")
             checks[file] = sha
+        libraries = {"registry.toml", "json-0.1.2.lvpk", "classic-1.0.0.lvpk", "csv-1.0.0.lvpk"}
+        platforms = ("macos-arm64.tar.gz", "macos-x64.tar.gz", "linux-x64.tar.gz", "windows-x64.zip")
+        expected = libraries | {f"louvre-ui-{version}-{target}" for target in platforms}
+        require(expected <= checks.keys(), f"missing release checksums: {expected - checks.keys()}")
         archive = get(name, checks[name])
-        for file in ("registry.toml", "json-0.1.2.lvpk", "classic-1.0.0.lvpk", "csv-1.0.0.lvpk"):
+        for file in sorted(libraries):
             get(file, checks[file], registry)
         shutil.unpack_archive(archive, root / "unpacked")
         install = root / "unpacked" / folder
         binary = install / ("louvre.exe" if WIN else "louvre")
         legacy = install / ("louvre-ui.exe" if WIN else "louvre-ui")
-        if binary.is_file():
-            require(legacy.is_file(), "missing louvre-ui compatibility entry")
+        require(legacy.is_file(), "missing louvre-ui compatibility entry")
+        env = isolated(root)
+        if tuple(map(int, version.split("."))) >= (0, 5, 0):
+            require(binary.is_file(), "missing louvre executable")
             for cli in (binary, legacy):
-                output = subprocess.check_output([cli, "tree", install / "examples/package-lab", "--json"])
-                require(b'"roots"' in output, f"missing dependency tree from {cli}")
+                actual = call([cli, "--version"], root, env).strip()
+                require(actual == f"{cli.stem} {version}", f"version mismatch for {cli}: {actual}")
+                tree = call([cli, "tree", install / "examples/package-lab", "--json"], root, env)
+                require('"roots"' in tree, f"missing dependency tree from {cli}")
+            for sample in sorted((ROOT / "site/examples").glob("*.luau")):
+                script = Path(shutil.copy2(sample, root))
+                call([binary, "check", script], root, env)
+            print(f"Verified both CLI entry points and website examples for {version} on {system}-{arch}", flush=True)
         else:
             # Public releases through 0.4.0 shipped only the original name.
             binary = legacy

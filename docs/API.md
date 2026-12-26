@@ -1,6 +1,6 @@
 # Louvre UI · 应用开发与 API
 
-本文介绍 v0.4.0 的 Rust 宿主和 Luau 界面接口。核心库提供 `ui`、`state`、`task`、`timer`、`router`、`event` 和 `host`，并注入 `async`、`await`。使用 `require("state")` 或 `require("@sdk/state")` 导入模块。桌面 CLI 还接入文件、环境、系统服务及选装扩展，详见[标准库](STANDARD-LIBRARY.md)。自行嵌入时由宿主决定开放哪些能力。控件属性、动画、布局、输入与无障碍见[控件与原生交互](CONTROLS.md)。
+本文介绍 v0.5.0 的 Rust 宿主和 Luau 界面接口。核心库提供 `ui`、`state`、`task`、`timer`、`router`、`event` 和 `host`，并注入 `async`、`await`。使用 `require("state")` 或 `require("@sdk/state")` 导入模块。桌面 CLI 还接入文件、环境、系统服务及选装扩展，详见[标准库](STANDARD-LIBRARY.md)。自行嵌入时由宿主决定开放哪些能力。控件属性、动画、布局、输入与无障碍见[控件与原生交互](CONTROLS.md)。
 
 ## 加载与渲染
 

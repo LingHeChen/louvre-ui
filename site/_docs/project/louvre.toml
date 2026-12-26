@@ -6,4 +6,4 @@ version = "0.1.0"
 identifier = "org.example.gallery"
 
 [scripts]
-verify = "louvre-ui check ."
+verify = "louvre check ."

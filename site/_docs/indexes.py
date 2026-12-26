@@ -4,17 +4,18 @@ from collections import defaultdict
 from catalog import (BASE, DOCS, REPO, STABLE, GROUPS, KIND, Page, ref, listing,
                      code, component, CONTROLS, library, LIBRARIES, reference, REFERENCES)
 from guides import GUIDES
+from release import RELEASE, VERSION
 
-RULES = f"""{STABLE} 先确认用户使用的版本和系统。`sync`、`analyze`、`--optimize` 和从 GitHub 直接安装依赖需要开发版。
+RULES = f"""{STABLE} 支持 GitHub 直装、`sync`、`analyze` 和 `--optimize`。使用预编译包和默认模式打包无需 Rust。编译原生扩展源码或定制运行时需要 Rust。
 
 - 单文件入口从 `local ui = require("ui")` 开始，返回控件、组件或 `ui.app`。相对导入、自定义脚本、外部资源或需要权限的依赖请使用 `louvre.toml` 项目。
 - 使用 `ui.state` 保存可写状态。需要自动更新的属性直接传状态或 `ui.binding`。`render` 和绑定函数必须只读。保留 `ui.component {{ key, render }}` 返回的对象以便复用。
 - `async` 和 `await` 是全局函数。写 `async(function() ... end)`，其他模块用 `require`。项目依赖要先安装，权限按需声明。
 - 已注册的 Rust 行源提供 `Table` 与 `VirtualList` 的 `source`。示例的 `Slot` 内容由宿主挂载。不能把 Luau 数组当作行源。`Image` 示例包含声明过的 SVG 资源。
-- 先阅读具体组件的属性表和示例，再写代码。请给出文件名、依赖、权限，以及 `louvre-ui check`、`run`、`dev` 和 `build` 的适用命令。不要声称已执行没有实际运行的检查。"""
+- 先阅读具体组件的属性表和示例，再写代码。请给出文件名、依赖、权限，以及 `louvre check`、`run`、`dev` 和 `build` 的适用命令。不要声称已执行没有实际运行的检查。"""
 
 PROMPT = f"""请用 Louvre UI 和 Luau 实现下面的桌面应用。先读取 {BASE}llms.txt ，再按需读取相关组件、教程和模块的 .md 原文。
-请以已发布的 v0.4.0 为默认版本，使用 louvre-ui 命令。涉及开发版功能或 Rust 宿主时先说明。优先给出可运行的最小示例，列明文件路径、依赖与所需权限，最后给出校验、运行和打包命令。
+请以 Louvre UI {VERSION} 为默认版本，使用 louvre 命令。涉及 Rust 源码编译或 Rust 宿主时先说明。优先给出可运行的最小示例，列明文件路径、依赖与所需权限，最后给出校验、运行和打包命令。
 我的需求是"""
 
 
@@ -76,7 +77,7 @@ def make_pages():
     ]
     home = Page("", "Louvre UI 文档", "用 Luau 编写桌面界面，由 Rust 和 GPUI 渲染。", f"""## 开始使用
 
-{STABLE} 预编译的桌面 CLI 可运行、热更新和打包普通 Luau 示例，无需安装 Rust。
+[下载 {VERSION} 桌面 CLI]({RELEASE})，使用 `louvre` 运行、热更新和打包 Luau 示例，无需安装 Rust。请先阅读{ref("第一个窗口", "guides/first-window")}。
 
 {listing(pages)}
 ## 从一个示例开始
@@ -89,7 +90,7 @@ def make_pages():
 
 {RULES}
 
-[GitHub 仓库]({REPO}) · [许可证 MITNC-1.0]({REPO}/blob/main/LICENSE)
+[GitHub 仓库]({REPO}) · [许可证 MITNC-1.0]({REPO}/blob/{VERSION}/LICENSE)
 """, keywords="文档 docs 首页")
     entries = [home] + pages + GUIDES + controls + libs + refs
     result = {p.path: p for p in entries}

@@ -1,5 +1,6 @@
 """Task-oriented tutorials. All complete code samples come from tested files."""
-from catalog import HERE, RELEASE, Page, sample, ref, code
+from catalog import HERE, Page, sample, ref, code
+from release import DOWNLOAD, RELEASE, VERSION
 
 GUIDES = []
 
@@ -28,16 +29,16 @@ guide("first-window", "第一个窗口", "从一个 Luau 文件开始，运行�
       ("guides/project", "guides/state", "components/button"),
       f"""## 安装桌面 CLI
 
-从 [GitHub Releases]({RELEASE}) 下载与你的系统和 CPU 匹配的 v0.4.0 压缩包，核对 `SHA256SUMS` 并完整解压。支持 Apple Silicon、Intel Mac、Windows x64 和 Linux x64。运行以下 Luau 示例无需另装 Rust 或 Luau。
+从 [GitHub Releases]({RELEASE}) 下载与你的系统和 CPU 匹配的 {VERSION} 压缩包，对照 [SHA256SUMS]({DOWNLOAD}/SHA256SUMS) 核对后完整解压。支持 Apple Silicon、Intel Mac、Windows x64 和 Linux x64。运行以下 Luau 示例无需另装 Rust 或 Luau。
 
-先在解压目录打开终端，试运行安装包内的示例。
+将主程序 `louvre` 和兼容入口 `louvre-ui` 保留在同一目录，Windows 下两个文件均以 `.exe` 结尾。打开终端，在解压目录运行安装包内的示例。
 
 | 平台 | 命令 |
 | --- | --- |
-| macOS / Linux | `./louvre-ui dev examples/hello.luau` |
-| Windows PowerShell | `.\\louvre-ui.exe dev examples\\hello.luau` |
+| macOS / Linux | `./louvre dev examples/hello.luau` |
+| Windows PowerShell | `.\\louvre.exe dev examples\\hello.luau` |
 
-以下教程假设 `louvre-ui` 已在 PATH 中。如果没有配置，可以用 CLI 的完整路径替换命令名。保留压缩包内的运行时和资源。
+以下教程假设 `louvre` 已在 PATH 中。如果没有配置，可以用 CLI 的完整路径替换命令名。保留压缩包内的运行时和资源。
 
 """)
 
@@ -45,14 +46,14 @@ guide("project", "从脚本到项目", "拆分多个文件，用 louvre.toml 组
       "两个展厅共用一套横排布局。名称靠左，楼层靠右。",
       f"""## 项目结构
 
-`louvre-ui new gallery` 可以创建项目骨架。上方示例已经包含完整文件，使用下载的工程时不必再创建。配置中的 `entry` 相对于项目根目录，`require("./exhibit")` 相对于当前脚本。同一工程只用一种入口方式，运行时把项目目录传给 CLI。
+`louvre new gallery` 可以创建项目骨架。上方示例已经包含完整文件，使用下载的工程时不必再创建。配置中的 `entry` 相对于项目根目录，`require("./exhibit")` 相对于当前脚本。同一工程只用一种入口方式，运行时把项目目录传给 CLI。
 
 `exhibit` 是一个普通 Luau 函数，调用两次就创建两个布局。需要独立缓存和挂载钩子时，请用{ref("带键的组件", "guides/lifecycle")}。
 
 ## 自定义命令
 
-在工程根目录执行下面的命令，会运行 `[scripts]` 内的 `verify`。示例配置使用 PATH 中的 `louvre-ui`。也可以直接执行 `louvre-ui check .`。
-{code("sh", "louvre-ui run verify")}
+在工程根目录执行下面的命令，会运行 `[scripts]` 内的 `verify`。示例配置使用 PATH 中的 `louvre`。也可以直接执行 `louvre check .`。
+{code("sh", "louvre run verify")}
 ## 添加资源和依赖
 
 图片需列入 `[package].assets`。外部包通过 CLI 加入项目后，使用 `require("包名")` 导入。保留项目的锁文件，确保其他开发者拿到相同依赖。单文件模式不读取旁边的项目配置。

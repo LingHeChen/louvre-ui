@@ -13,6 +13,7 @@ import zipfile
 
 from catalog import BASE, ROOT, HERE, CONTROLS, LIBRARIES
 from indexes import make_pages
+from release import RELEASE, VERSION
 
 SITE = ROOT / "target/site"
 DOCS = SITE / "docs"
@@ -100,6 +101,13 @@ def verify():
     collection = (SITE / "llms-components.txt").read_text(encoding="utf-8")
     manifest = json.loads((DOCS / "manifest.json").read_text(encoding="utf-8"))
     search = json.loads((DOCS / "search.json").read_text(encoding="utf-8"))
+    check(all(VERSION in file for file in (short, full, collection)), "Missing CLI version in AI docs")
+    check(manifest["version"] == VERSION and manifest["release"] == RELEASE, "Stale CLI release in manifest")
+    with zipfile.ZipFile(DOCS / "examples/host.zip") as host:
+        check(VERSION in host.read("host/README.md").decode("utf-8"), "Stale Rust host guide")
+        lock = host.read("host/Cargo.lock").decode("utf-8")
+        for crate in ("louvre-ui", "louvre-gpui"):
+            check(f'name = "{crate}"\nversion = "{VERSION[1:]}"' in lock, f"Stale {crate} in host example")
     urls = {element.text for element in ElementTree.parse(SITE / "sitemap.xml").iterfind(".//{*}loc")}
     check(urls == {BASE} | {p.url for p in pages.values()}, "Incomplete sitemap")
     check(set(pages) == {p["path"] for p in manifest["pages"]} == {p["path"] for p in search}, "Incomplete index")

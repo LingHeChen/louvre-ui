@@ -23,6 +23,10 @@ cargo test --locked --no-default-features --manifest-path site/_docs/host/Cargo.
 
 `check.py` 核对 SDK 中公开的组件和内置模块、HTML 与 Markdown 的代码一致性、站内链接和锚点、示例压缩包、搜索与 AI 清单。使用 Selenium 的浏览器测试见 [Pages 工作流](../../.github/workflows/pages.yml)。运行截图中的实际桌面窗口仍需对应的图形环境。
 
+## 发布版本
+
+在 [release.py](release.py) 设置当前正式版标签，同时更新[首页](../index.html)下载地址、文件大小和 [CLI 文档](../../docs/CLI.md)。Rust 示例需要把 [host/Cargo.toml](host/Cargo.toml) 中的 Git 依赖锁到正式版提交，同步锁文件和示例说明。重建站点后，运行上面的检查。首页、手册、下载示例、AI 文本和 JSON 清单应指向同一个发行版。
+
 ## 给助手的稳定地址
 
 访问 [llms.txt](https://linghechen.github.io/louvre-ui/llms.txt) 获取目录。工具可按 `docs/manifest.json` 的 `pages[].markdown` 继续读取。组件记录中的 `mode` 为 `script`、`project` 或 `rust`，分别对应单文件、需要完整 Luau 项目和需要宿主工程的示例。变更地址时保留已公开示例的路径，避免破坏原来的链接。

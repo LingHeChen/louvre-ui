@@ -1,6 +1,7 @@
 """Descriptions and small call sites paired with the SDK's actual Luau definitions."""
 from dataclasses import dataclass
 from components import ROOT
+from release import DOWNLOAD
 
 
 @dataclass(frozen=True)
@@ -197,7 +198,7 @@ add("csv", "CSV 表格", "从发行索引安装原生 CSV 解析器。表头会�
     '''local rows = csv.parse("name,amount\\nLouvre,42\\n")
 assert(rows[1].amount == "42")''',
     source="extensions/csv/package/src/index.luau",
-    install="louvre add csv --native --registry https://github.com/LingHeChen/louvre-ui/releases/download/v0.4.0/registry.toml")
+    install=f"louvre add csv --native --registry {DOWNLOAD}/registry.toml")
 add("http", "HTTP 请求", "请求来源需要显式授权。示例展示错误处理，替换网址时也要更新权限。",
     '''async(function()
     local ok, result = pcall(function()
