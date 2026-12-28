@@ -109,6 +109,36 @@ assets = ["header.png"]
 }
 
 #[test]
+fn notices_follow_versioned_packages_reachable_from_the_browser_entry() -> Result<()> {
+    let temp = tempdir()?;
+    let dir = temp.path();
+    fs::create_dir(dir.join("src"))?;
+    fs::write(
+        dir.join("louvre.toml"),
+        "[dependencies]\nclassic = '1'\njson = '0.1'\n[web]\nentry = 'src/browser.luau'\n",
+    )?;
+    fs::write(dir.join("src/main.luau"), "return require('classic')")?;
+    fs::write(
+        dir.join("src/browser.luau"),
+        "local ui = require('ui')\nlocal json = require('json')\nreturn ui.Text{json.encode({1})}",
+    )?;
+    deps::run(
+        "sync",
+        [dir.as_os_str().to_owned(), "--offline".into()].into_iter(),
+    )?;
+    let app = Application::read(dir, &Options::default(), false, false)?;
+    assert!(app.licenses.contains("json 0.1.2\nCopyright (c) 2020 rxi"));
+    assert!(!app.licenses.contains("classic 1.0.0"));
+    assert_eq!(app.downloads["licenses.txt"], app.licenses.as_bytes());
+    let all = Application::read(dir, &options(&["--web", "--optimize=none"])?, false, false)?;
+    assert!(
+        all.licenses
+            .contains("classic 1.0.0\nCopyright (c) 2014, rxi")
+    );
+    Ok(())
+}
+
+#[test]
 fn rejects_incompatible_imports_even_when_pruning_is_disabled_or_dynamic() -> Result<()> {
     let temp = tempdir()?;
     let input = temp.path().join("app.luau");

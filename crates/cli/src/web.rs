@@ -227,10 +227,11 @@ impl Application {
             downloads.insert(name.clone(), data);
         }
         let mut licenses = LICENSES.to_owned();
-        for (name, text) in project.installed.licenses {
-            if bundle.imports().contains_key(&name) {
-                licenses.push_str(&format!("\n\n{name}\n{text}"));
-            }
+        for (id, text) in project
+            .installed
+            .licenses_for(|name| bundle.imports().contains_key(name))
+        {
+            licenses.push_str(&format!("\n\n{id}\n{text}"));
         }
         downloads.insert("licenses.txt".into(), licenses.as_bytes().to_vec());
         Ok(Self {

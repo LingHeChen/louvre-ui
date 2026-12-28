@@ -52,7 +52,19 @@ def export(cli, examples, work, env):
         subprocess.run([cli, "add", package, "--offline"], cwd=libs, env=env, timeout=30,
                        check=True, stdout=subprocess.PIPE)
     call("sync", libs, "--locked", "--offline")
-    (libs / "src/main.luau").write_text(PROGRAM, encoding="utf-8")
+    source = libs / "src/main.luau"
+    source.write_text('local ui = require("ui")\nlocal json = require("json")\n'
+                      'return ui.Text{json.encode({1})}\n', encoding="utf-8")
+    call("build", libs, "--web")
+    notices = libs / "dist/web/licenses.txt"
+    json_notice = "json 0.1.2\nCopyright (c) 2020 rxi"
+    classic_notice = "classic 1.0.0\nCopyright (c) 2014, rxi"
+    text = notices.read_text(encoding="utf-8")
+    check(json_notice in text and "classic 1.0.0" not in text, "Incorrect pruned package licenses")
+    source.write_text(PROGRAM, encoding="utf-8")
+    call("build", libs, "--web", "--force")
+    text = notices.read_text(encoding="utf-8")
+    check(json_notice in text and classic_notice in text, "Missing Web package licenses")
     call("build", libs, "--web", "--single-file")
     print("Web CLI passed standalone, project, target aliases, checksums, reproducibility, json + classic")
     return app
@@ -63,6 +75,8 @@ local ui = require("ui")
 local json = require("json")
 local Object = require("classic")
 local env, web = require("env"), require("web")
+assert(web.licenses():find("classic 1.0.0\nCopyright (c) 2014, rxi", 1, true))
+assert(web.licenses():find("json 0.1.2\nCopyright (c) 2020 rxi", 1, true))
 local window, timer = require("window"), require("timer")
 local clipboard = require("clipboard")
 local example = Object:extend()

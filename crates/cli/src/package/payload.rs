@@ -153,14 +153,7 @@ impl Payload {
                 .collect(),
             licenses: project
                 .installed
-                .licenses
-                .iter()
-                .filter(|(id, _)| {
-                    id.split_once(' ')
-                        .is_some_and(|(pkg, _)| plan.packages.contains(pkg))
-                })
-                .map(|(name, license)| (name.clone(), license.clone()))
-                .collect(),
+                .licenses_for(|name| plan.packages.contains(name)),
             plugins,
             modules,
             images: encode_files(&project::assets(base, assets)?),

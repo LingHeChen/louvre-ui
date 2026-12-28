@@ -294,6 +294,17 @@ pub struct Installed {
     pub watched: BTreeSet<PathBuf>,
 }
 
+impl Installed {
+    // Notices keep the version in their heading, while the resolved graph uses bare names.
+    pub(crate) fn licenses_for(&self, keep: impl Fn(&str) -> bool) -> BTreeMap<String, String> {
+        self.licenses
+            .iter()
+            .filter(|(id, _)| id.split_once(' ').is_some_and(|(name, _)| keep(name)))
+            .map(|(id, text)| (id.clone(), text.clone()))
+            .collect()
+    }
+}
+
 pub fn load(
     root: &Path,
     config: &Manifest,
