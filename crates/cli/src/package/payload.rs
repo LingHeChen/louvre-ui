@@ -1,7 +1,7 @@
 //! The package contains the resolved runtime plan, never a project directory.
 //! The only bytecode reader is the native application loading its own image.
 use super::{Metadata, Result};
-use crate::{Project, fail, project};
+use crate::{Project, project};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use flate2::read::ZlibDecoder;
 use louvre_ui::{Bundle, Module, Runtime};
@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::File,
     io::{Read, Seek, SeekFrom},
     path::Path,
 };
@@ -18,7 +17,6 @@ const MAGIC: &[u8; 16] = b"LOUVRE-APP-0001!";
 const FOOTER: u64 = 32 + 8 + MAGIC.len() as u64;
 const MAX_PACKED: usize = 64 * 1024 * 1024;
 const MAX_RAW: usize = 128 * 1024 * 1024;
-const MAX_IMAGES: usize = 32 * 1024 * 1024;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 mod compression;
 
@@ -60,48 +58,6 @@ fn decode(files: EncodedFiles) -> Result<Files> {
         .into_iter()
         .map(|(path, data)| Ok((path, B64.decode(data)?)))
         .collect()
-}
-
-fn images(base: &Path, assets: &[String]) -> Result<EncodedFiles> {
-    if assets.len() > 512 {
-        return Err("at most 512 image files can be packaged".into());
-    }
-    let mut budget = MAX_IMAGES;
-    let mut images = BTreeMap::new();
-    for name in assets {
-        if name.contains(['\\', ':'])
-            || name.chars().any(char::is_control)
-            || name.split('/').any(|p| matches!(p, "" | "." | ".."))
-        {
-            return Err(format!("asset must be a relative slash path: {name}").into());
-        }
-        let mut file = base.to_path_buf();
-        let mut parts = name.split('/').peekable();
-        while let Some(part) = parts.next() {
-            file.push(part);
-            if parts.peek().is_some() {
-                project::directory(&file)?;
-            }
-        }
-        let attr = file.symlink_metadata().map_err(|e| fail(&file, e))?;
-        if !attr.is_file() || attr.len() > budget as u64 {
-            return Err(fail(
-                &file,
-                "expected a regular image file within the 32 MiB total limit",
-            ));
-        }
-        let mut bytes = Vec::new();
-        File::open(&file)?
-            .take(budget as u64 + 1)
-            .read_to_end(&mut bytes)?;
-        budget = budget
-            .checked_sub(bytes.len())
-            .ok_or("image limit exceeded")?;
-        if images.insert(name.clone(), B64.encode(bytes)).is_some() {
-            return Err(fail(&file, "duplicate asset"));
-        }
-    }
-    Ok(images)
 }
 
 fn plugin_id(id: &str) -> Result<&str> {
@@ -207,7 +163,7 @@ impl Payload {
                 .collect(),
             plugins,
             modules,
-            images: images(base, assets)?,
+            images: encode_files(&project::assets(base, assets)?),
         })
     }
 

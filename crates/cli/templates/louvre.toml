@@ -16,3 +16,8 @@ start = "louvre run ."
 dev = "louvre dev ."
 check = "louvre check ."
 build = "louvre build ."
+
+# The same source can run on the Web. Override the entry only if needed.
+# [web]
+# entry = "src/browser.luau"
+# title = "My App"

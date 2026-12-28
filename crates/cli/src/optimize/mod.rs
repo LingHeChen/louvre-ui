@@ -3,7 +3,7 @@
 #[path = "../../../capabilities.rs"]
 pub(crate) mod caps;
 mod exports;
-mod graph;
+pub(crate) mod graph;
 mod incremental;
 pub(crate) use incremental::BuildCache;
 mod report;

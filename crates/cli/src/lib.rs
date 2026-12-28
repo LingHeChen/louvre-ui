@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod build_args;
 mod cache;
 mod catalog;
 mod deps;
@@ -17,6 +18,8 @@ mod stdlib;
 mod toolchain;
 #[cfg(feature = "desktop")]
 mod watch;
+#[cfg(not(louvre_template))]
+mod web;
 
 use project::Project;
 use std::{
@@ -31,7 +34,7 @@ fn fail(path: &Path, error: impl std::fmt::Display) -> Fail {
 }
 
 const HELP: &str = "\
-Louvre UI — Native desktop interfaces with Rust and Luau
+Louvre UI — Desktop and Web interfaces with Luau
 
 Usage (louvre-ui remains available for compatibility)
   louvre new PATH [--plugin]                      Create a .luau file or a typed project
@@ -45,6 +48,15 @@ Usage (louvre-ui remains available for compatibility)
   louvre cache prune [--dry-run] [--max-mib N]    Remove oldest entries up to a size limit
   louvre run [PATH]                               Run a .luau file or desktop project
   louvre dev [PATH]                               Watch and reload (Cmd/Ctrl+Shift+I to inspect)
+
+Web applications
+  louvre run [PATH] --web [--port PORT]          Serve a Web build on 127.0.0.1
+  louvre dev [PATH] --web [--port PORT]          Reload successful edits in the browser
+  louvre build [PATH] --web [-o DIR]             Export a static site (default dist/web)
+    --format web  --target web                   Equivalent target selectors
+    --single-file [-o FILE.html]                 Self-contained, opens offline
+    --asset PATH  --force  --optimize=auto|none
+  louvre check [PATH] --web [--types]            Check Web entry, dependencies and assets
 
 Native applications
   louvre build [PATH] [-o OUTPUT]                 Create an independent desktop application
@@ -192,20 +204,25 @@ fn run(binary_name: &str) -> Result<ExitCode> {
         optimize::analyze(args)?;
         return Ok(ExitCode::SUCCESS);
     }
-    if matches!(command, "package" | "build" | "licenses") {
+    if matches!(command, "package" | "build") {
+        let opts = build_args::parse(args)?;
+        #[cfg(not(louvre_template))]
+        if opts.format.as_deref() == Some("web") {
+            web::build(opts)?;
+            return Ok(ExitCode::SUCCESS);
+        }
         #[cfg(feature = "desktop")]
         {
-            if command == "licenses" {
-                println!("{}", package::LICENSES);
-            } else {
-                package::build(args)?;
-            }
+            package::build(opts)?;
             return Ok(ExitCode::SUCCESS);
         }
         #[cfg(not(feature = "desktop"))]
-        return Err(
-            "install the prebuilt desktop CLI, or build louvre-cli with --features desktop".into(),
-        );
+        return Err("native builds require the prebuilt desktop CLI or --features desktop".into());
+    }
+    #[cfg(feature = "desktop")]
+    if command == "licenses" {
+        println!("{}", package::LICENSES);
+        return Ok(ExitCode::SUCCESS);
     }
     if matches!(
         command,
@@ -234,8 +251,18 @@ fn run(binary_name: &str) -> Result<ExitCode> {
     let mut path: Option<PathBuf> = None;
     let mut flag = false;
     let mut replay = None;
+    let mut browser = false;
+    let mut port: Option<u16> = None;
     while let Some(arg) = args.next() {
-        if command == "inspect" && arg == "--replay" && replay.is_none() {
+        if matches!(command, "check" | "run" | "dev") && arg == "--web" && !browser {
+            browser = true;
+        } else if matches!(command, "dev" | "run") && arg == "--port" && port.is_none() {
+            port = Some(
+                args.next()
+                    .and_then(|s| s.to_str()?.parse().ok())
+                    .ok_or("--port expects 0..65535")?,
+            );
+        } else if command == "inspect" && arg == "--replay" && replay.is_none() {
             let file = args.next().ok_or("--replay expects a JSON file")?;
             replay = Some(inspect::Replay::read(Path::new(&file))?);
         } else if !flag
@@ -254,6 +281,18 @@ fn run(binary_name: &str) -> Result<ExitCode> {
         return Err("new needs a fresh directory or .luau file".into());
     }
     let path = path.unwrap_or_else(|| ".".into());
+    if port.is_some() && !browser {
+        return Err("--port requires --web".into());
+    }
+    #[cfg(not(louvre_template))]
+    if browser {
+        if command == "check" {
+            web::check(&path, flag)?;
+        } else {
+            web::serve(&path, command == "dev", port.unwrap_or(0))?;
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     match command {
         "new" if flag => catalog::scaffold(&path)?,
         "new" if project::is_script(&path) => {

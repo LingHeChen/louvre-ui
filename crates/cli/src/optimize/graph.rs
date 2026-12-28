@@ -270,6 +270,54 @@ impl Walker<'_> {
     }
 }
 
+/// Recover the statically known module edges when pruning is disabled or
+/// conservative. Unknown dynamic names are resolved by the sealed VM.
+#[cfg(not(louvre_template))]
+pub(crate) fn known_imports(
+    source: &Bundle,
+    declared: &BTreeMap<String, Vec<String>>,
+) -> Result<BTreeSet<Edge>> {
+    let mut parser = Parser::new();
+    parser.set_language(&tree_sitter_luau::LANGUAGE.into())?;
+    let mut pending = BTreeSet::from([source.entry().to_owned()]);
+    let mut visited = BTreeSet::new();
+    let mut edges = BTreeSet::new();
+    while let Some(from) = pending.pop_first() {
+        if !visited.insert(from.clone()) {
+            continue;
+        }
+        let code = source.files()[&from].trim_start_matches('\u{feff}');
+        let Some(parsed) = parser.parse(code, None) else {
+            continue;
+        };
+        let Ok(ast) = Syntax::new(code, parsed.root_node()) else {
+            continue;
+        };
+        // One empty candidate keeps literal imports in files which also
+        // contain a dynamic require without an explicit candidate list.
+        let unknown = [String::new()];
+        let names = declared.get(&from).map_or(&unknown[..], Vec::as_slice);
+        let Ok(imports) = ast.imports_with(names) else {
+            continue;
+        };
+        for import in imports {
+            let name = &import.name;
+            if let Some(file) = source.source_import(&from, name) {
+                pending.insert(file.into());
+            } else if !name.is_empty() && !name.starts_with('.') && !name.starts_with("@pkg/") {
+                let sdk = name.strip_prefix("@sdk/").unwrap_or(name);
+                edges.insert(Edge {
+                    from: from.clone(),
+                    to: format!("@sdk/{sdk}"),
+                    kind: "sdk",
+                    line: import.line,
+                });
+            }
+        }
+    }
+    Ok(edges)
+}
+
 pub(super) fn scope(file: &str) -> Option<&str> {
     file.strip_prefix("packages/")
         .and_then(|p| p.split_once('/'))
@@ -304,7 +352,7 @@ pub(super) fn reduce_app(
     )
 }
 
-pub(super) fn reduce_cached(
+pub(crate) fn reduce_cached(
     source: &Bundle,
     roots: &BTreeSet<String>,
     enabled: bool,

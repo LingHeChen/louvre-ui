@@ -1,6 +1,6 @@
 # Louvre UI · 项目、类型提示与调试
 
-按 [CLI 手册](CLI.md#下载与启动) 下载 v0.5.0，将包含 `louvre` 和 `louvre-ui` 的目录加入 PATH。也可以在解压目录直接运行 `./louvre`，Windows PowerShell 使用 `.\louvre.exe`。
+按 [CLI 手册](CLI.md#下载与启动) 下载 v0.6.0，将包含 `louvre` 和 `louvre-ui` 的目录加入 PATH。也可以在解压目录直接运行 `./louvre`，Windows PowerShell 使用 `.\louvre.exe`。
 
 ```sh
 louvre new my-app

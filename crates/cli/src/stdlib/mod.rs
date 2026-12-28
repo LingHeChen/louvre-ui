@@ -9,7 +9,6 @@ mod network;
 mod process;
 mod system;
 use crate::{Result, native::Pool};
-#[cfg(feature = "desktop")]
 pub(crate) use config::DEV_FILES;
 pub(crate) use config::{Environment, Permissions, Settings};
 use louvre_ui::{Error, Host};

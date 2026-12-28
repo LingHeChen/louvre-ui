@@ -1,12 +1,24 @@
 # Louvre UI
 
-用 Luau 写原生桌面界面，保存脚本后预览变化。Louvre UI 的预编译 CLI 内置 Luau 和 GPUI，运行、调试和默认打包无需安装 Rust、Node.js 或 Luau 解释器。需要接入本地引擎时，可以在 Rust 宿主中注册数据、系统能力和后台任务。
+用 Luau 写原生桌面应用和 Web 应用。桌面端由 GPUI 绘制，浏览器端在 Web Worker 中运行 Luau，用 DOM 和 SVG 呈现同一套组件。预编译 CLI 自带两套运行环境，默认打包无需安装 Rust、Node.js 或 Luau 解释器。需要接入本地引擎时，可以在 Rust 宿主中注册数据、系统能力和后台任务。
 
-[项目主页](https://linghechen.github.io/louvre-ui/) · [交互示例](https://linghechen.github.io/louvre-ui/#examples) · [文档站](https://linghechen.github.io/louvre-ui/docs/) · [在线试写](https://linghechen.github.io/louvre-ui/docs/playground/) · [组件示例](https://linghechen.github.io/louvre-ui/docs/components/) · [给 AI 的文档](https://linghechen.github.io/louvre-ui/docs/ai/) · [下载 v0.5.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.5.0) · [CLI 手册](docs/CLI.md) · [按需打包与包体分析](docs/OPTIMIZATION.md) · [标准库与权限](docs/STANDARD-LIBRARY.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
+[项目主页](https://linghechen.github.io/louvre-ui/) · [交互示例](https://linghechen.github.io/louvre-ui/#examples) · [文档站](https://linghechen.github.io/louvre-ui/docs/) · [在线试写](https://linghechen.github.io/louvre-ui/docs/playground/) · [组件示例](https://linghechen.github.io/louvre-ui/docs/components/) · [给 AI 的文档](https://linghechen.github.io/louvre-ui/docs/ai/) · [下载 v0.6.0](https://github.com/LingHeChen/louvre-ui/releases/tag/v0.6.0) · [CLI 手册](docs/CLI.md) · [按需打包与包体分析](docs/OPTIMIZATION.md) · [标准库与权限](docs/STANDARD-LIBRARY.md) · [包管理和原生扩展](docs/PACKAGES.md) · [控件与事件](docs/API.md) · [MITNC-1.0](LICENSE)
 
 ## 先在浏览器里试试
 
 打开[预约表单](https://linghechen.github.io/louvre-ui/docs/playground/?example=form)，输入姓名并勾选须知，看看提交按钮何时变为可用。把按钮文案改成自己喜欢的文字，点击「运行」即可查看变化。网页在本机用 WebAssembly 执行 Luau，通过网页控件显示结果。要看 GPUI 的原生效果，可以下载脚本，用 CLI 打开。
+
+## 打包 Web 应用
+
+解压 [v0.6.0 CLI](docs/CLI.md#下载与启动) 后，打开终端进入解压目录。以下命令都可独立运行。
+
+```sh
+./louvre build examples/hello.luau --web --single-file -o hello.html
+./louvre dev examples/web --web
+./louvre build examples/web --web -o dist/web
+```
+
+双击 `hello.html` 即可离线运行。开发时打开终端打印的本机地址，保存代码后浏览器自动重载。发布时将 `dist/web` 的全部内容部署到静态站点。[Web 手册](docs/WEB.md) · [Pigment 源码](examples/web/src/palette.luau) · [Prisme 组件图录](https://linghechen.github.io/louvre-prisme/) · [图录的 Luau 源码](https://github.com/LingHeChen/louvre-prisme/tree/main/examples/prisme/src/web)
 
 ## 在编程助手中使用
 
@@ -20,7 +32,7 @@
 
 ## 两分钟打开一个窗口
 
-按[平台和架构](docs/CLI.md#下载与启动)下载并完整解压 v0.5.0。主命令是 `louvre`，兼容入口 `louvre-ui` 需要和它放在同一目录。macOS 和 Linux 在解压目录运行以下命令，Windows PowerShell 把 `./louvre` 换成 `.\louvre.exe`。
+按[平台和架构](docs/CLI.md#下载与启动)下载并完整解压 v0.6.0。主命令是 `louvre`，兼容入口 `louvre-ui` 需要和它放在同一目录。macOS 和 Linux 在解压目录运行以下命令，Windows PowerShell 把 `./louvre` 换成 `.\louvre.exe`。
 
 从 v0.4.0 升级时，已有脚本里的 `louvre-ui install` 仍然有效。新版提供 GitHub 依赖、`sync`、`lock`、`tree` 和按需打包。旧项目迁移前请先阅读[锁文件格式](docs/PACKAGES.md#锁文件格式)。
 
@@ -82,17 +94,17 @@
 
 [春日花店](examples/package-lab/src/main.luau) 用原版 `rxi/json.lua` 读取订单，`rxi/classic` 创建对象，Rust `regex` 校验单号，`rusqlite` 统计 3 笔订单合计 412 元。成品位于 `examples/package-lab/dist/`。
 
-在自己的项目目录执行 `louvre add json`、`louvre add sqlite --native`，随后就可以用 `require("json")` 和 `require("sqlite")`。v0.5.0 支持直接从 [GitHub 安装包](docs/PACKAGES.md#从-github-安装)。可用 `louvre help github` 查看用法。[花店订单示例](examples/github-packages)混合使用预编译 CSV 扩展和 JSON 源码库。在自己的项目中，以下两条命令任选其一，都使用同一个 `require("csv")` 接口。
+在自己的项目目录执行 `louvre add json`、`louvre add sqlite --native`，随后就可以用 `require("json")` 和 `require("sqlite")`。v0.6.0 支持直接从 [GitHub 安装包](docs/PACKAGES.md#从-github-安装)。可用 `louvre help github` 查看用法。[花店订单示例](examples/github-packages)混合使用预编译 CSV 扩展和 JSON 源码库。在自己的项目中，以下两条命令任选其一，都使用同一个 `require("csv")` 接口。
 
 ```sh
 # 使用 GitHub Release 里的预编译包，无需 Rust
-louvre add csv --github LingHeChen/louvre-ui@v0.5.0 --native
+louvre add csv --github LingHeChen/louvre-ui@v0.6.0 --native
 
 # 使用 GitHub 源码，通过本机 Cargo 编译
-louvre add github.com/LingHeChen/louvre-ui/extensions/csv@v0.5.0 --source --native
+louvre add github.com/LingHeChen/louvre-ui/extensions/csv@v0.6.0 --source --native
 ```
 
-外部原生程序和 Cargo 构建脚本拥有本机用户权限，授权前请核对来源与摘要。这里的 `v0.5.0` 是仓库标签，CSV 扩展自身的版本是 `1.0.0`。也可以通过[索引安装](docs/PACKAGES.md#试用独立发布的-csv-扩展)。
+外部原生程序和 Cargo 构建脚本拥有本机用户权限，授权前请核对来源与摘要。这里的 `v0.6.0` 是仓库标签，CSV 扩展自身的版本是 `1.0.0`。也可以通过[索引安装](docs/PACKAGES.md#试用独立发布的-csv-扩展)。
 
 在 [Louvre Packages](https://github.com/LingHeChen/louvre-packages) 可以找到常用组件、数据表格和 Office 文件工具。[打样复核](https://github.com/LingHeChen/louvre-packages/tree/main/examples/shared) 演示如何结合内置路由和 [statekit](docs/PACKAGES.md#跨页面共享状态)，在列表和详情页之间保留筛选、备注和复核进度。
 

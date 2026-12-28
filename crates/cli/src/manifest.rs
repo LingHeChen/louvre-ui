@@ -26,6 +26,19 @@ pub struct Package {
     pub dynamic_imports: BTreeMap<String, Vec<String>>,
 }
 
+/// Browser-only entry and public metadata. Paths stay relative to the project.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Web {
+    pub entry: Option<String>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub lang: Option<String>,
+    pub icon: Option<String>,
+    pub assets: Vec<String>,
+    pub files: BTreeMap<String, String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Script {
@@ -40,6 +53,8 @@ pub struct Manifest {
     pub entry: String,
     #[serde(default)]
     pub package: Package,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web: Option<Web>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env: Option<crate::stdlib::Environment>,
     #[serde(default, skip_serializing_if = "permissions_empty")]

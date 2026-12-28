@@ -108,7 +108,7 @@ def main():
         # No source repository, Cargo or third-party Python modules are
         # needed to benchmark a prebuilt CLI.
         (root / "scripts").mkdir()
-        for script in ("bench_optimize.py", "bench_reload.py", "smoke_cli.py", "smoke_optimize.py", "visible.swift"):
+        for script in ("bench_optimize.py", "bench_reload.py", "smoke_cli.py", "smoke_optimize.py", "smoke_web.py", "visible.swift"):
             shutil.copyfile(ROOT / "scripts" / script, root / "scripts" / script)
         for folder in ["docs", "examples", "crates/cli/sdk"]:
             # Build only from git's tracked inputs. Local dist/, .env and logs stay out.
@@ -119,7 +119,7 @@ def main():
                     dest = root / relative
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(ROOT / relative, dest)
-        notices = [third_party()]
+        notices = [third_party(), (ROOT / "crates/cli/web/vendor/LICENSE.txt").read_text(encoding="utf-8")]
         for package in ("json", "classic"):
             notices.extend([package, (ROOT / "packages" / package / "LICENSE").read_text(encoding="utf-8")])
         (root / "THIRD_PARTY.txt").write_text("\n".join(notices), encoding="utf-8")
@@ -184,6 +184,8 @@ def main():
                                           "--", "--json"], cwd=installed, timeout=60)
         if len(json.loads(report)["modules"]) != 3:
             raise SystemExit("Archive is missing workbench plugins")
+        subprocess.run([sys.executable, "-B", installed / "scripts/smoke_web.py", bin_path],
+                       cwd=clean, check=True, timeout=240)
         if parsed.registry:
             # Windows also searches cwd for executables. Start outside the
             # archive's bin directory to exercise the same clean consumer PATH.

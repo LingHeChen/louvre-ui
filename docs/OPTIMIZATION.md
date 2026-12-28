@@ -1,6 +1,6 @@
 # Louvre UI · 按需打包与包体分析
 
-[Louvre UI v0.5.0](CLI.md#下载与启动) 提供 `analyze` 和四种构建模式。运行 `louvre help analyze` 查看本机用法。默认的 `auto` 和全量对照 `none` 都可以直接用预编译 CLI。
+[Louvre UI v0.6.0](CLI.md#下载与启动) 提供 `analyze` 和四种构建模式。运行 `louvre help analyze` 查看本机用法。默认的 `auto` 和全量对照 `none` 都可以直接用预编译 CLI。
 
 | 命令 | 成品内容 | 开发机需要 Rust |
 | --- | --- | --- |
@@ -13,7 +13,7 @@
 
 ## 实测一个项目
 
-在仓库或 v0.5.0 CLI 的解压目录中运行以下命令。把 CLI 加到 PATH，或给命令加上 `./` 前缀。
+在仓库或 v0.6.0 CLI 的解压目录中运行以下命令。把 CLI 加到 PATH，或给命令加上 `./` 前缀。
 
 ```sh
 louvre sync examples/optimizer --locked --offline
@@ -139,7 +139,7 @@ return {
 
 v0.5.0 的 `auto` 只在以下条件都满足时选择精简模板。静态分析确认应用无需可选渲染器或额外标准库，成品中没有插件或第三方包，且内置扩展完全匹配。分析遇到动态导入回退，或归档缺少对应模板时保留完整控件。动态界面也可能从数据库直接读出节点，`build` 首帧预检发现未预料的控件时会改用完整控件和独立程序，不重复执行项目。此时实际交付方式和大小可能与静态 `analyze` 预测不同。若控件在后续交互才由数据生成，请在项目清单中显式保留。
 
-**main 开发版的变化。** 纯 Lua 和 Luau 包与本地模块使用同一套可达性分析。只调用基础控件且可静态验证的脚本包也可以使用精简模板。无法确定的导入或控件、可选渲染器、插件和外部原生程序仍会使用完整模板。
+**v0.6.0 的变化。** 纯 Lua 和 Luau 包与本地模块使用同一套可达性分析。只调用基础控件且可静态验证的脚本包也可以使用精简模板。无法确定的导入或控件、可选渲染器、插件和外部原生程序仍会使用完整模板。
 
 `size` 和 `speed` 进一步按所需标准库、网络协议、原生扩展和 GPUI 控件定制当前平台的运行时。`image` 包括图片和 SVG，`grid` 包括 Table 和 VirtualList，`canvas` 包括绘图控件。分析会合并主窗口、其他窗口和插件的需求。声明图片资源会保留图片支持，动态访问 UI 表、手写 `kind` 和无法分析的代码会扩大保留范围。通过外部数据在运行时生成原始节点时，在现有 `[package]` 下用 `keep-renderers = ["image", "grid", "canvas"]` 指定所需功能。此设置只增加保留项。共享的 Luau VM、基础 GPUI 控件和平台无障碍支持始终保留。原生 AccessKit 适配器适用于 macOS 和 Windows。
 
@@ -193,7 +193,7 @@ louvre analyze --optimize=size --link-native office --json
 louvre build --optimize=size --link-native office
 ```
 
-**main 开发版**支持同仓库多个扩展共享路径依赖。例如安装 [Louvre Packages](https://github.com/LingHeChen/louvre-packages) 中同一提交的 `docx` 和 `pptx` 源码后，可以执行 `louvre build --optimize=size --link-native docx --link-native pptx`。仓库、固定提交和源码树摘要都匹配时，两个扩展在一次构建中使用同一份临时源码，Cargo 能将共用的 OOXML 库识别为一个依赖。每个扩展仍分别核验授权和包摘要，继续在各自的子进程中运行。
+**v0.6.0** 支持同仓库多个扩展共享路径依赖。例如安装 [Louvre Packages](https://github.com/LingHeChen/louvre-packages) 中同一提交的 `docx` 和 `pptx` 源码后，可以执行 `louvre build --optimize=size --link-native docx --link-native pptx`。仓库、固定提交和源码树摘要都匹配时，两个扩展在一次构建中使用同一份临时源码，Cargo 能将共用的 OOXML 库识别为一个依赖。每个扩展仍分别核验授权和包摘要，继续在各自的子进程中运行。
 
 如果扩展直接通过路径引用同一份 `louvre-native` SDK，构建器会核对 SDK 清单、实现文件、继承的版本、Rust Edition 及 Serde 依赖。只有匹配且无额外构建脚本时，才会在临时工作区复用框架自带的 SDK。这个过程不会改动缓存的源码归档。
 

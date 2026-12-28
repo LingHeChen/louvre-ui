@@ -1,0 +1,17 @@
+entry = "src/main.luau"
+
+[package]
+name = "Pigment"
+version = "1.0.0"
+identifier = "org.louvre-ui.pigment"
+
+[web]
+entry = "src/browser.luau"
+title = "Pigment · Louvre UI"
+description = "Explore a palette with 1,024 colors and export a swatch."
+lang = "en"
+
+[scripts]
+preview = ["louvre", "dev", ".", "--web"]
+site = ["louvre", "build", ".", "--web", "--force"]
+offline = ["louvre", "build", ".", "--web", "--single-file", "--force"]

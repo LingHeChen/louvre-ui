@@ -20,7 +20,7 @@ fn diagnostic_print(lua: &Lua, args: mlua::MultiValue) -> mlua::Result<()> {
     Ok(())
 }
 
-const MODULES: &[(&str, &str)] = &[
+pub(crate) const MODULES: &[(&str, &str)] = &[
     (
         "./runtime/scope",
         include_str!("../luau/runtime/scope.luau"),
@@ -62,6 +62,8 @@ const MODULES: &[(&str, &str)] = &[
         include_str!("../luau/runtime/lifecycle.luau"),
     ),
 ];
+
+pub(crate) const UI: &str = include_str!("../luau/ui.luau");
 
 pub(crate) struct Vm {
     pub lua: Lua,
@@ -165,7 +167,7 @@ impl Vm {
             lua.create_function(move |_, ()| Ok(epoch.elapsed().as_secs_f64() * 1000.0))?,
         )?;
         let (sdk, build, spawn, wait): (Table, Function, Function, Function) =
-            load("ui", include_str!("../luau/ui.luau"))?.call(bridge)?;
+            load("ui", UI)?.call(bridge)?;
         modules.clear()?;
         for item in sdk.pairs::<String, Table>() {
             let (name, module) = item?;

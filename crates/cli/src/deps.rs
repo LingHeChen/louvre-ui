@@ -206,6 +206,21 @@ fn cached(root: &Path, sha: &str) -> Result<Option<Vec<u8>>> {
     Ok(Some(data))
 }
 
+/// Explicit public downloads use the same checked archive as installation.
+#[cfg(not(louvre_template))]
+pub(crate) fn public_archive(root: &Path, name: &str) -> Result<Vec<u8>> {
+    let lock = Lock::read(root)?.ok_or("missing louvre.lock")?;
+    let pin = lock
+        .packages
+        .get(name)
+        .ok_or_else(|| format!("missing dependency {name}"))?;
+    let bytes = cached(root, &pin.sha256)?.ok_or("run louvre sync --locked")?;
+    if pin.native {
+        return Err("native package downloads are not supported".into());
+    }
+    Ok(bytes)
+}
+
 fn roots(m: &Manifest) -> Result<BTreeMap<String, (VersionReq, Source, bool)>> {
     let mut result = BTreeMap::new();
     for (native, packages) in [(false, &m.dependencies), (true, &m.native_dependencies)] {

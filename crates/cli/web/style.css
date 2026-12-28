@@ -1,0 +1,76 @@
+* { box-sizing:border-box }
+:root {
+  --lv-inset-top:env(safe-area-inset-top,0px);
+  --lv-inset-right:env(safe-area-inset-right,0px);
+  --lv-inset-bottom:env(safe-area-inset-bottom,0px);
+  --lv-inset-left:env(safe-area-inset-left,0px);
+}
+html { font-family:"Avenir Next","PingFang SC","Microsoft YaHei",sans-serif; line-height:1.42; -webkit-text-size-adjust:100% }
+body { margin:0; color:var(--text,#192337); background:var(--background,#fff) }
+#louvre { display:flex; flex-direction:column; min-height:100vh; min-height:100dvh }
+#louvre-loading { margin:auto; position:fixed; inset:0; width:28px; height:28px; border:2px solid #82828a45; border-top-color:#686872; border-radius:100%; animation:spin 1s linear infinite }
+@keyframes spin { to { transform:rotate(360deg) } }
+#louvre-error { margin:6vh auto; padding:24px; width:min(92%,800px); white-space:pre-wrap; overflow-wrap:anywhere }
+:where([data-kind]) { flex:none; margin:0; padding:0; border:0 solid transparent; font:inherit; min-width:0; min-height:0; text-align:left; position:relative; white-space:pre-wrap; color:inherit; text-decoration:none; background:transparent }
+[data-kind]:where(:not([hidden])) { display:flex; flex-direction:column }
+[data-kind][hidden] { display:none!important }
+[data-kind=Text], [data-kind=Image], [data-kind=Canvas], [data-kind=Input], [data-kind=Slider], [data-kind=Progress] {display:block}
+[data-kind=Canvas] {overflow:visible}
+[data-kind=Image] {object-fit:contain; max-width:100%}
+:is(button,a,input,textarea)[data-kind] { -webkit-tap-highlight-color:transparent; touch-action:manipulation }
+:is(button,a)[data-kind] {cursor:pointer; align-items:center; justify-content:center; transition:background-color .14s,color .14s,box-shadow .14s}
+button[data-kind] * {pointer-events:none}
+button[data-kind]:disabled, input:disabled, textarea:disabled {cursor:not-allowed}
+button[data-kind]:is([data-kind=Toggle],[data-kind=Checkbox]) { flex-direction:row; gap:8px }
+button[data-kind=Toggle]>[data-kind] {transition:left .17s cubic-bezier(.2,.8,.25,1)}
+button[data-kind=Checkbox].default-mark::before,button[data-kind=Toggle].default-mark::before {content:""; box-sizing:border-box; display:inline-block; width:18px; height:18px; flex:none; border:1.5px solid var(--muted); border-radius:4px}
+button[data-kind=Checkbox].default-mark[aria-checked=true]::before {content:"✓"; font:700 14px/17px sans-serif; text-align:center; background:var(--accent); color:var(--onAccent); border:0}
+button[data-kind=Toggle].default-mark::before {width:36px;height:21px;border-radius:12px;border:0;background:radial-gradient(circle at 10px center,#fff 7px,transparent 8px) var(--muted)}
+button[data-kind=Toggle].default-mark[aria-checked=true]::before {background:radial-gradient(circle at 26px center,#fff 7px,transparent 8px) var(--accent)}
+@media(hover:hover) {
+  :is(button:enabled,a)[data-hover]:hover {background-color:var(--hover)!important}
+}
+:is(button:enabled,a)[data-down]:active {background-color:var(--down)!important}
+:focus-visible { outline:2px solid var(--focus-color,var(--focus)); outline-offset:3px; z-index:1 }
+[data-kind=Input] { resize:none; caret-color:var(--accent); transition:border-color .15s,box-shadow .15s }
+[data-kind=Input]::placeholder { color:var(--muted); opacity:1 }
+[data-focus-group] {cursor:text; transition:border-color .15s,box-shadow .15s}
+[data-focus-group] > [data-kind=Input] { outline:none; border:0; background:transparent!important; box-shadow:none!important; flex:1 1 0; align-self:center }
+[data-focus-group] > [data-kind=Canvas] {pointer-events:none}
+[data-focus-group]:focus-within, [data-kind=Input]:not([data-focus-group]>[data-kind=Input]):focus {
+  outline:none; border-color:var(--focus-color,var(--focus))!important;
+  box-shadow:0 0 0 1px var(--focus-color,var(--focus)),0 0 0 4px color-mix(in srgb,var(--focus-color,var(--focus)) 12%,transparent)!important;
+}
+[data-kind=Slider] { --rail:linear-gradient(to right,currentColor var(--track),var(--edge,var(--border)) var(--track)); appearance:none; cursor:pointer; touch-action:pan-y }
+[data-kind=Slider]::-webkit-slider-runnable-track { height:5px; border-radius:5px; background:var(--rail) }
+[data-kind=Slider]::-moz-range-track { height:5px; border-radius:5px; background:var(--rail) }
+[data-kind=Slider]::-webkit-slider-thumb { appearance:none; width:16px; height:16px; border-radius:50%; margin-top:-5.5px; background:#fff; border:1px solid #13142730; box-shadow:0 1px 3px #13142729 }
+[data-kind=Slider]::-moz-range-thumb { width:15px;height:15px;border-radius:50%;background:#fff;border:1px solid #13142730;box-shadow:0 1px 3px #13142729 }
+[data-kind=Progress] { appearance:none;overflow:hidden; background:var(--edge,var(--border)) }
+[data-kind=Progress]::-webkit-progress-bar {background:var(--edge,var(--border))}
+[data-kind=Progress]::-webkit-progress-value {background:currentColor}
+[data-kind=Progress]::-moz-progress-bar {background:currentColor}
+:is([data-kind=Table],[data-kind=VirtualList]) {overflow:auto;overscroll-behavior:contain;white-space:nowrap}
+.lv-grid-header,.lv-grid-row {display:grid; align-items:center; width:100%; min-width:var(--table-width); grid-template-columns:var(--table-grid); border-bottom:1px solid var(--border)}
+.lv-grid-header {height:36px;flex:none; background:var(--surface); position:sticky;top:0;z-index:2;font-weight:600}
+.lv-grid-row {position:absolute;left:0;cursor:pointer}
+.lv-grid-row:hover {background:var(--hover,var(--soft))}
+.lv-grid-row[aria-selected=true] {background:var(--down,var(--accent));color:var(--onAccent)}
+.lv-grid-row span,.lv-grid-header span {padding:0 10px;text-overflow:ellipsis;overflow:hidden}
+.lv-grid-body {position:relative; min-width:var(--table-width); flex:none}
+dialog[data-kind]:not([open]) {display:none}
+dialog[data-kind][open] {position:fixed;inset:0;margin:auto;overscroll-behavior:contain;max-height:100dvh;max-width:100vw}
+dialog[data-kind]::backdrop {background:#15162859; backdrop-filter:blur(3px)}
+html:has(dialog[open]) {overflow:hidden}
+@media(pointer:coarse) {
+  [data-kind=Input] {font-size:max(16px,var(--font-size,16px))!important}
+}
+@media(prefers-reduced-motion:reduce) {
+  *,*::before,*::after {transition:none!important; animation:none!important; scroll-behavior:auto!important}
+}
+@media(forced-colors:active) {
+  [data-focus-group]:focus-within,[data-kind=Input]:focus {outline:2px solid Highlight}
+  [data-focus-group]>[data-kind=Input]:focus {outline:none}
+  [data-kind=Slider],[data-kind=Progress] {appearance:auto}
+  [aria-pressed=true],[aria-checked=true] {outline:2px solid Highlight;outline-offset:-2px}
+}

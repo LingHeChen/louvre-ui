@@ -1,16 +1,11 @@
 //! Build on the target OS using a version-matched precompiled runner.
 //! Build outputs never need Cargo, a source tree, or an installed CLI.
-use crate::optimize::{Mode, Plan};
+use crate::optimize::Plan;
 use crate::{Project, Result, fail, inspect, project};
 use louvre_gpui::Desktop;
 use payload::Payload;
 use serde::{Deserialize, Serialize};
-use std::{
-    ffi::OsString,
-    fs,
-    io::Cursor,
-    path::{Path, PathBuf},
-};
+use std::{fs, io::Cursor, path::Path};
 
 mod payload;
 mod platform;
@@ -35,52 +30,6 @@ struct Metadata {
     name: String,
     version: String,
     identifier: String,
-}
-
-#[derive(Default)]
-struct Options {
-    input: Option<PathBuf>,
-    out: Option<PathBuf>,
-    name: Option<String>,
-    format: Option<String>,
-    assets: Vec<String>,
-    force: bool,
-    optimize: Option<Mode>,
-    links: Vec<String>,
-    in_process: Vec<String>,
-}
-
-fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Options> {
-    let mut opts = Options::default();
-    while let Some(arg) = args.next() {
-        let key = arg.to_str().ok_or("expected a UTF-8 argument")?;
-        let mut value = || {
-            args.next()
-                .ok_or_else(|| format!("missing value for {key}"))?
-                .into_string()
-                .map_err(|_| format!("{key} must be UTF-8"))
-        };
-        match key {
-            "-o" | "--out" | "--output" if opts.out.is_none() => opts.out = Some(value()?.into()),
-            "--name" if opts.name.is_none() => opts.name = Some(value()?),
-            "--format" if opts.format.is_none() => opts.format = Some(value()?),
-            "--asset" => opts.assets.push(value()?),
-            "--force" if !opts.force => opts.force = true,
-            "--link-native" => opts.links.push(value()?),
-            "--in-process" => opts.in_process.push(value()?),
-            s if s.starts_with("--in-process=") => opts.in_process.push(s[13..].to_owned()),
-            s if s.starts_with("--link-native=") => opts.links.push(s[14..].to_owned()),
-            "--optimize" if opts.optimize.is_none() => {
-                opts.optimize = Some(Mode::parse(&value()?)?)
-            }
-            s if s.starts_with("--optimize=") && opts.optimize.is_none() => {
-                opts.optimize = Some(Mode::parse(&s[11..])?)
-            }
-            s if !s.starts_with('-') && opts.input.is_none() => opts.input = Some(arg.into()),
-            _ => return Err(format!("unexpected build argument: {key}").into()),
-        }
-    }
-    Ok(opts)
 }
 
 fn validate_name(name: &str) -> Result<()> {
@@ -179,8 +128,7 @@ pub(crate) fn measure(input: &Path, project: &Project, plan: &Plan) -> Result<se
     Ok(output)
 }
 
-pub fn build(args: impl Iterator<Item = OsString>) -> Result<()> {
-    let opts = parse(args)?;
+pub fn build(opts: crate::build_args::Options) -> Result<()> {
     let input = std::path::absolute(opts.input.unwrap_or_else(|| ".".into()))?;
     let base = if project::is_script(&input) {
         input.parent().ok_or("missing script directory")?

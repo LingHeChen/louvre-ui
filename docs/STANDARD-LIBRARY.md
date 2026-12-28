@@ -1,10 +1,12 @@
 # Louvre UI 标准库
 
-以下接口适用于 v0.5.0 桌面 CLI。框架只额外注入 `async` 和 `await`。其余接口按职责导入，没有名为 `runtime` 的公共模块。31 个模块可以直接导入，另外 10 个通过包管理器添加。旧项目里的 `ui.state`、`ui.computed`、路由和 `host` 接口仍然有效。
+以下接口适用于 v0.6.0 桌面 CLI。框架只额外注入 `async` 和 `await`。其余接口按职责导入，没有名为 `runtime` 的公共模块。31 个模块可以直接导入，另外 10 个通过包管理器添加。旧项目里的 `ui.state`、`ui.computed`、路由和 `host` 接口仍然有效。
+
+浏览器应用另有 `require("web")`。平台差异、剪贴板和可用模块见 [Web 手册](WEB.md)。
 
 ## 先运行示例
 
-在 [v0.5.0 CLI](CLI.md#下载与启动) 的解压目录执行。PowerShell 将 `./louvre` 换成 `.\louvre.exe`，关闭上一个窗口后再运行下一项。
+在 [v0.6.0 CLI](CLI.md#下载与启动) 的解压目录执行。PowerShell 将 `./louvre` 换成 `.\louvre.exe`，关闭上一个窗口后再运行下一项。
 
 ```sh
 ./louvre dev examples/async.luau
@@ -159,7 +161,7 @@ end)
 | `sqlite` | `louvre add sqlite --native --offline` | `open`，数据库对象支持 `:execute`、`:query`、`:queryAsync`、`:close` |
 | `csv` | [从发行索引安装](PACKAGES.md) | `parse`、`encode`、`parseAsync` |
 
-v0.5.0 提供 `await(task.run("native.prewarm", {package = "regex"}))` 和 `await(task.run("native.batchAsync", request))`。只在需要提前启动或聚合同一包的多个操作时使用。直接使用 `regex` 或 `sqlite` 仍然会按需启动。请求格式、部分失败处理与进程隔离见[预热与批量请求](PACKAGES.md#预热与批量请求)。
+v0.6.0 提供 `await(task.run("native.prewarm", {package = "regex"}))` 和 `await(task.run("native.batchAsync", request))`。只在需要提前启动或聚合同一包的多个操作时使用。直接使用 `regex` 或 `sqlite` 仍然会按需启动。请求格式、部分失败处理与进程隔离见[预热与批量请求](PACKAGES.md#预热与批量请求)。
 
 ```luau
 local task, sqlite = require("task"), require("sqlite")
@@ -328,4 +330,4 @@ tray = true
 
 `louvre check --types` 调用本机 `luau-analyze`。CLI 在临时副本中注入异步函数签名并解析 `require("state")`、`require("@sdk/state")` 和项目包名，不改动源文件。为编辑器运行 `louvre sdk .` 获取[内置接口定义](../crates/cli/sdk)。原生包的类型随安装写入 `.louvre/`。运行时的 `await` 支持多个返回值，静态类型 `Task<T>` 描述第一项。
 
-v0.5.0 发行包内置 12 个运行时模板，其中 8 个包含完整控件，另 4 个用于仅需基础控件的应用，可按需链接内置正则或 SQLite。`build` 默认按入口可达的依赖选择一套，按需加入原生工作程序。`louvre analyze` 可以追踪每项依赖，`louvre build --optimize=size` 还可用 Rust 逐项编译所需的标准库和网络服务。模块之间的依赖会自动补齐，权限仍需显式授予。详见[按需打包](OPTIMIZATION.md)。给用户分发的是 `dist/` 下的应用，无需携带开发 CLI、包缓存或 Rust 工具链。详见[平台打包与签名](CLI.md#打包与分发)和[扩展包索引](PACKAGES.md)。
+v0.6.0 发行包内置 12 个运行时模板，其中 8 个包含完整控件，另 4 个用于仅需基础控件的应用，可按需链接内置正则或 SQLite。`build` 默认按入口可达的依赖选择一套，按需加入原生工作程序。`louvre analyze` 可以追踪每项依赖，`louvre build --optimize=size` 还可用 Rust 逐项编译所需的标准库和网络服务。模块之间的依赖会自动补齐，权限仍需显式授予。详见[按需打包](OPTIMIZATION.md)。给用户分发的是 `dist/` 下的应用，无需携带开发 CLI、包缓存或 Rust 工具链。详见[平台打包与签名](CLI.md#打包与分发)和[扩展包索引](PACKAGES.md)。

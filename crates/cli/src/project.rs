@@ -17,7 +17,7 @@ use std::{
     process::Command,
 };
 
-pub(crate) const SDK: [(&str, &str); 33] = [
+pub(crate) const SDK: [(&str, &str); 34] = [
     ("app.luau", include_str!("../sdk/app.luau")),
     ("base64.luau", include_str!("../sdk/base64.luau")),
     ("clipboard.luau", include_str!("../sdk/clipboard.luau")),
@@ -53,6 +53,7 @@ pub(crate) const SDK: [(&str, &str); 33] = [
     ("ui.luau", include_str!("../sdk/ui.luau")),
     ("url.luau", include_str!("../sdk/url.luau")),
     ("uuid.luau", include_str!("../sdk/uuid.luau")),
+    ("web.luau", include_str!("../sdk/web.luau")),
     ("window.luau", include_str!("../sdk/window.luau")),
 ];
 
@@ -244,7 +245,6 @@ impl Project {
         self.plugins.apply(runtime, Some(self.app))
     }
 
-    #[cfg(feature = "desktop")]
     pub fn watch_paths(&self, root: &Path) -> std::collections::BTreeSet<PathBuf> {
         if self.single {
             return std::collections::BTreeSet::from([root.to_path_buf()]);
@@ -481,4 +481,51 @@ pub(super) fn sdk(root: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Only explicitly listed files can enter an application payload.
+pub(crate) fn assets(
+    base: &Path,
+    assets: &[String],
+) -> Result<std::collections::BTreeMap<String, Vec<u8>>> {
+    const MAX_IMAGES: usize = 32 * 1024 * 1024;
+    if assets.len() > 512 {
+        return Err("at most 512 image files can be packaged".into());
+    }
+    let mut budget = MAX_IMAGES;
+    let mut images = std::collections::BTreeMap::new();
+    for name in assets {
+        if name.contains(['\\', ':'])
+            || name.chars().any(char::is_control)
+            || name.split('/').any(|p| matches!(p, "" | "." | ".."))
+        {
+            return Err(format!("asset must be a relative slash path: {name}").into());
+        }
+        let mut file = base.to_path_buf();
+        let mut parts = name.split('/').peekable();
+        while let Some(part) = parts.next() {
+            file.push(part);
+            if parts.peek().is_some() {
+                directory(&file)?;
+            }
+        }
+        let attr = file.symlink_metadata().map_err(|e| fail(&file, e))?;
+        if !attr.is_file() || attr.len() > budget as u64 {
+            return Err(fail(
+                &file,
+                "expected a regular image file within the 32 MiB total limit",
+            ));
+        }
+        let mut bytes = Vec::new();
+        File::open(&file)?
+            .take(budget as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        budget = budget
+            .checked_sub(bytes.len())
+            .ok_or("image limit exceeded")?;
+        if images.insert(name.clone(), bytes).is_some() {
+            return Err(fail(&file, "duplicate asset"));
+        }
+    }
+    Ok(images)
 }

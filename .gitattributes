@@ -6,3 +6,7 @@
 louvre.lock text eol=lf
 LICENSE text eol=lf
 *.lvpk binary
+*.js text eol=lf
+*.css text eol=lf
+*.gz binary
+crates/cli/web/vendor/LICENSE.txt text eol=lf

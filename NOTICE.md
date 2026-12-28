@@ -13,3 +13,4 @@ Copyright (c) 2026 LingHeChen
 - SQLite、正则和 CSV 扩展使用 `rusqlite`、`regex` 与 `csv`。扩展接口的版本独立于上游 crate 版本。发行包 `THIRD_PARTY.txt` 列出各目标的依赖与许可文本。
 - CLI 的 Luau 静态分析使用 `tree-sitter`、`tree-sitter-language` 和 `tree-sitter-luau`（MIT）。应用运行时仍由 Luau 编译和执行字节码。
 - GitHub 源码归档由 `zip` 读取。运行时压缩使用 `ruzstd` 与 `flate2` 等组件。网络和系统集成使用 `tokio`、`reqwest`、`tokio-tungstenite`、`cap-std`、`notify-rust`、`muda`、`global-hotkey` 以及目标平台的托盘实现。完整版本见 [Cargo.lock](Cargo.lock)，各平台的 `THIRD_PARTY.txt` 按实际构建的依赖生成。
+- Web 导出内置 [Luau Web 1.5.1](https://github.com/xNasuni/luau-web) 的 Asyncify 版本和 Luau。CLI 将加载器适配为专用 Worker。相关 [MIT 许可与第三方声明](crates/cli/web/vendor/LICENSE.txt) 随 CLI 和 Web 应用分发。

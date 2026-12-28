@@ -91,6 +91,9 @@ def main():
         else:
             # Public releases through 0.4.0 shipped only the original name.
             binary = legacy
+        if tuple(map(int, version.split("."))) >= (0, 6, 0):
+            from smoke_web import verify as verify_web
+            verify_web(binary, install / "examples")
         verify(binary, registry, args.desktop, install / "examples/package-lab",
                None if args.local else base + "registry.toml")
         verify_stdlib(binary, desktop=args.desktop)

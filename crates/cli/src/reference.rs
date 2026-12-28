@@ -24,7 +24,13 @@ LOUVRE_CACHE=off bypasses artifact reuse for diagnostics."#
         "analyze" | "build" | "package" => {
             r#"louvre analyze [PATH] [--json] [--optimize=auto|none|size|speed]
 louvre build [PATH] [-o OUTPUT] [--optimize=auto|none|size|speed]
-  --name NAME  --asset PATH (repeatable)  --format native|app|dmg|exe|bin  --force
+  --name NAME  --asset PATH (repeatable)  --format native|app|dmg|exe|bin|web  --force
+louvre build [PATH] --web [-o DIR] [--single-file] [--optimize=auto|none]
+  --web, --format web and --target web export a static application.
+  Default dist/web/index.html. Serve the directory over HTTP(S), including
+  all generated files. --single-file writes dist/web.html for offline use.
+  The browser runs Luau in a Web Worker, with local assets, no CDN or Rust.
+  Set [web].entry to use a different entry point. See louvre help web.
 
 auto  Follow static imports, remove unused plain closures, packages and
       workers, then choose a prebuilt runner. No Rust toolchain required.
@@ -175,6 +181,11 @@ See docs/PACKAGES.md for archive layout, checksums and lockfile semantics."#
         );
     };
     let note = match name {
+        "web" => concat!(
+            "Web target only. Build with louvre build . --web or --web --single-file.\n",
+            "Use [web].entry for a separate Luau entry. See docs/WEB.md."
+        )
+        .into(),
         "http" | "sse" => "[permissions]\nnetwork = [\"https://example.com\"]".into(),
         "tcp" | "udp" => format!("[permissions]\nnetwork = [\"{name}://127.0.0.1:7000\"]"),
         "ws" => "[permissions]\nnetwork = [\"wss://example.com\"]".into(),
@@ -220,7 +231,7 @@ fn all_public_modules_have_offline_help() {
         .chain(OPTIONAL.iter().copied())
         .chain(["csv"])
         .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(names.len(), 41);
+    assert_eq!(names.len(), 42);
     for name in names {
         assert!(
             lookup(name)

@@ -16,16 +16,16 @@
 | `Toggle`、`Checkbox` | `model` 绑定布尔状态，可加 `onChange(bool)` |
 | `Input`、`TextArea` | 单行 / 显式换行多行，支持 `model`、`placeholder`、`onChange(text)`、`onSubmit(text)`、`document` |
 | `Slider`、`Progress` | `min`、`max` 默认 0 和 100。滑块可绑定 `model`，进度用 `value` |
-| `Table`、`VirtualList` | 等高虚拟行，用 `source` 传入 Rust 行源，main 开发版另支持 `ui.rows` 创建的页面，`selected` 使用 Luau 行号，0 表示无选择 |
+| `Table`、`VirtualList` | 等高虚拟行，用 `source` 传入 Rust 行源，v0.6.0 起也支持 `ui.rows` 创建的页面，`selected` 使用 Luau 行号，0 表示无选择 |
 | `Canvas`、`Group`、`Circle`、`Rect`、`Path` | 以逻辑像素绘制路径和形状。形状放在画布或分组内，支持 `x`、`y`、`fill`、`stroke`、`stroke_width`、`alpha`、`points` 等 |
 
 事件更新受控状态后再调用 `onChange`。表格的 `onRowClick(row)` 同时提供当前行号 `row.index` 和稳定键 `row.key`。业务排序、筛选及选中记录的持久化由宿主或脚本决定。
 
 ### 从 Luau 构造表格
 
-**仅限 main 开发版。** v0.5.0 使用 Rust 宿主注册行源，参见[数据表格示例](https://linghechen.github.io/louvre-ui/docs/components/table/)。
+v0.6.0 的桌面端和 [Web 端](WEB.md) 都可以直接从 Luau 构造行源。Rust 宿主也可以注册行源，参见[数据表格示例](https://linghechen.github.io/louvre-ui/docs/components/table/)。
 
-`ui.rows` 接收已加载的一页数据，复制成不可变的 Rust 行源。页面以外的数据仍由应用按需读取。表格只绘制视口内的行，绘制期间不会调用 Luau，也不会等待网络或文件。数据更新时替换行源，不要在每次绘制时重复构造。
+`ui.rows` 接收已加载的一页数据，在桌面端复制成不可变的 Rust 行源，在 Web 端由 Worker 生成只读快照。页面以外的数据仍由应用按需读取。表格只绘制视口内的行，绘制期间不会调用 Luau，也不会等待网络或文件。数据更新时替换行源，不要在每次绘制时重复构造。
 
 ```luau
 local ui=require("ui")

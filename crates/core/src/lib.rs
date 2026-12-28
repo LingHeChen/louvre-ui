@@ -45,3 +45,9 @@ pub use rows::{Column, Grid, Row, Rows};
 pub use runtime::Runtime;
 pub use semantics::{Action, Role, Semantics};
 pub use tasks::{Cancellation, Completion, Updates};
+
+/// Built-in sources in VM load order, for alternate Luau hosts.
+#[doc(hidden)]
+pub fn runtime_sources() -> impl Iterator<Item = (&'static str, &'static str)> {
+    vm::MODULES.iter().copied().chain([("ui", vm::UI)])
+}

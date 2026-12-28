@@ -29,7 +29,18 @@ export type Animation = {
 export type Row = { index: number, key: string }
 export type RowData = {key: string, cells: {string}}
 export type Rows = {len: (Rows) -> number}
+-- Optional hints for a semantic browser element. Never evaluated as HTML.
+export type WebProps = {
+    tag: string?, role: string?, title: Prop<string>?, lang: string?, href: Prop<string>?,
+    newTab: boolean?, asset: string?, download: string?, current: Prop<string>?,
+    expanded: Prop<boolean>?, pressed: Prop<boolean>?, live: string?, controls: string?,
+    tabIndex: number?, focusWithin: boolean?, focusTarget: string?, escape: string?,
+    autoActivate: boolean?, returnFocus: string?, popup: boolean?, close: string?, initialFocus: string?, section: boolean?,
+    loading: string?, hidden: Prop<boolean>?, decorative: boolean?, search: boolean?,
+    style: {[string]: any}?,
+}
 export type Props = {
+    web: WebProps?,
     [number]: Node | string | Binding<Node>,
     id: string?, label: Prop<string>?, text: Prop<string>?, placeholder: string?, document: string?,
     style: Style?, gap: Prop<number>?, disabled: Prop<boolean>?, checked: Prop<boolean>?, shortcut: string?,
