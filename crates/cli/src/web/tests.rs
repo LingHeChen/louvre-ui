@@ -23,6 +23,16 @@ fn target_is_explicit_and_does_not_swallow_other_flag_values() -> Result<()> {
         assert_eq!(opts.input.as_deref(), Some(Path::new("some project")));
     }
     assert!(options(&["--name", "--web"])?.format.is_none());
+    let native = options(&[
+        "some project",
+        "--optimize=size",
+        "--link-native",
+        "office",
+        "--link-native=csv",
+    ])?;
+    assert_eq!(native.links, ["office", "csv"]);
+    assert!(native.format.is_none());
+    assert!(native.optimize.is_some_and(|mode| mode.custom()));
     for args in [
         "--web --target web",
         "--single-file",

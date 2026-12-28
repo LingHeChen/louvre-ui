@@ -738,7 +738,7 @@ office = {{ github="acme/demo", mode="source", rev="{SHA}", bin="selected", feat
             .is_err()
     );
     fs::write(&source, source_data)?;
-    crate::package::build(
+    let options = crate::build_args::parse(
         [
             root.as_os_str().to_owned(),
             "--optimize=size".into(),
@@ -748,6 +748,7 @@ office = {{ github="acme/demo", mode="source", rev="{SHA}", bin="selected", feat
         ]
         .into_iter(),
     )?;
+    crate::package::build(options)?;
     for worker in installed.values() {
         assert_eq!(
             fs::read(worker.path.with_extension("source"))?,
