@@ -15,6 +15,7 @@ import zipfile
 
 from catalog import BASE, ROOT, HERE, CONTROLS, LIBRARIES
 from indexes import make_pages
+from web_apps import export_apps
 from release import RELEASE, VERSION
 from agent import RECIPES, START, SKILL, EVALUATION, TRIALS, TRIAL_FILES, first_read, skill, task_url
 
@@ -217,6 +218,8 @@ def verify():
         if page.path == "components/table":
             orders = DOCS / "examples/orders.luau"
             check(orders.read_text(encoding="utf-8").rstrip() in snippets, "Stale orders example")
+            check((DOCS / "examples/orders.html").is_file() == ("../../examples/orders.html" in article.links),
+                  "Orders preview and link must be published together")
         for url in article.links:
             link_target(urljoin(page.url, url))
         for url in re.findall(r"\]\(([^)\s]+)\)", text):
@@ -296,11 +299,13 @@ def run_examples(cli, replay=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cli", type=Path, help="Also check published scripts and unzipped projects with this CLI.")
+    parser.add_argument("--cli", type=Path, help="Export the standalone Web demos and check all scripts and projects with this CLI.")
     parser.add_argument("--replay", action="store_true", help="Replay AI trial events with a compatible development CLI.")
     args = parser.parse_args()
     if args.replay and not args.cli:
         parser.error("--replay requires --cli")
+    if args.cli:
+        export_apps(DOCS, args.cli.resolve())
     verify()
     if args.cli:
         run_examples(args.cli.resolve(), args.replay)

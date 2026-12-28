@@ -60,8 +60,12 @@ def check_playground(browser, url, find, wait):
     state()
     menu = Select(find(".lab-select select"))
     samples = {file.stem: file for file in (SITE / "docs/examples").glob("*.luau")}
+    # The paged table uses ui.rows in the full Web runtime. It has its own
+    # browser test below. Every other single-script download belongs in the editor.
+    check("orders" in samples and samples.pop("orders").stat().st_size > 0, "Missing standalone table source")
     samples["tickets"] = SITE / "docs/ai/tickets.luau"
-    check({item.get_attribute("value") for item in menu.options} == set(samples), "Playground is incomplete")
+    actual = {item.get_attribute("value") for item in menu.options}
+    check(actual == set(samples), f"Unexpected playground entries: {sorted(actual ^ set(samples))}")
     for key, sample in sorted(samples.items()):
         menu.select_by_value(key)
         state()
@@ -123,6 +127,31 @@ def check_playground(browser, url, find, wait):
     find(".sim-body button").click()
     wait.until(lambda _: "已收藏 1" in find(".sim-body").text)
     print(f"Playground: {len(samples)} scripts, desktop and Web commands, AI prompt, form, link review and error recovery passed.")
+
+
+def check_orders(browser, url, find, wait):
+    """Run the real CLI output and check selection, paging and the row source."""
+    from selenium.webdriver.common.keys import Keys
+
+    browser.get(url + "docs/components/table/")
+    check(find(".toolbar .download").get_attribute("href") == url + "docs/examples/orders.luau",
+          "Wrong table source")
+    find(".toolbar .web-app").click()
+    wait.until(lambda _: find("#louvre").get_attribute("aria-busy") == "false")
+    check(browser.current_url == url + "docs/examples/orders.html", "Wrong orders preview")
+
+    def field(name):
+        return find(f'[data-control="{name}"]')
+
+    check(field("orders").get_attribute("aria-rowcount") == "1001", "Table needs a header and 1,000 rows")
+    check(not field("back").is_enabled(), "Going back on the first page should be disabled")
+    field("orders").send_keys(Keys.END)
+    wait.until(lambda _: field("selected").text == "LV-01000")
+    field("next").click()
+    wait.until(lambda _: field("page").text == "2 / 50" and field("selected").text == "未选择订单")
+    field("orders").send_keys(Keys.HOME)
+    wait.until(lambda _: field("selected").text == "LV-01001")
+    print("Full Web export: orders preview, two data pages, keyboard navigation and selection passed.")
 
 
 def check_browser(name):
@@ -258,7 +287,9 @@ def check_browser(name):
                 wait.until(lambda _: "已收藏 1" in find(".sim-body").text, "Component demo did not respond")
                 find('[data-preview="native"]').click()
                 check(find(".stage img").is_displayed(), "Native image did not return")
-                check_playground(browser, url, find, WebDriverWait(browser, 20, poll_frequency=0.08))
+                lab_wait = WebDriverWait(browser, 20, poll_frequency=0.08)
+                check_playground(browser, url, find, lab_wait)
+                check_orders(browser, url, find, lab_wait)
                 print(f"{name} {browser.capabilities['browserVersion']}: homepage and docs passed")
             finally:
                 server.shutdown()
@@ -331,6 +362,9 @@ def main():
         check(not file.is_symlink(), f"Symlink in site: {file}")
     print(f"Verified {len(page.demos)} examples, {len(downloads)} downloads, "
           f"{len(page.references)} links and references.")
+    if args.browser:
+        check((SITE / "docs/examples/orders.html").is_file(),
+              "Browser checks need the full Web demos. Run site/_docs/build.py --cli PATH_TO_LOUVRE first.")
     for name in args.browser:
         check_browser(name)
 

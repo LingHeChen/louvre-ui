@@ -1,5 +1,6 @@
 """Build the public site in target/site. Never publish the docs tooling or its scratch files."""
 from pathlib import Path
+import argparse
 import hashlib
 import json
 import re
@@ -13,6 +14,7 @@ from indexes import make_pages, collection, llms
 from render import render_page
 from release import DOWNLOAD, RELEASE, VERSION
 from lab_build import generate as build_lab, cache_imports
+from web_apps import export_apps
 
 SITE = HERE.parent
 OUT = ROOT / "target" / "site"
@@ -135,11 +137,16 @@ def build(stage):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cli", help="Also build the standalone interactive Web demos with this Louvre CLI.")
+    args = parser.parse_args()
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUT.parent, prefix="docs-build-") as tmp:
         stage = Path(tmp) / "site"
         stage.mkdir()
         count = build(stage)
+        if args.cli:
+            export_apps(stage / "docs", args.cli)
         if OUT.exists():
             shutil.rmtree(OUT)
         stage.rename(OUT)

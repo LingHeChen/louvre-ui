@@ -297,7 +297,7 @@ python3 -B site/_docs/check.py
 python3 -m http.server 8000 --bind 127.0.0.1 --directory target/site
 ```
 
-Windows 上的虚拟环境解释器位于 `target\site-tools\Scripts\python.exe`。构建时仅重建 `target/site`。在线试写与 Web 打包使用仓库内同一个预编译 Luau Web 运行时，生成页面无需访问 npm。文档原文、示例与截屏的维护方式见 [site/_docs/README.md](site/_docs/README.md)。[网站工作流](.github/workflows/pages.yml) 校验页面与示例，在 Chrome、Firefox 中测试后部署。更新发行版时同步核对 [下载页面](site/index.html)、[平台命令](site/site.js) 和文档中的版本提示。
+Windows 上的虚拟环境解释器位于 `target\site-tools\Scripts\python.exe`。在 `build.py` 后加 `--cli /path/to/louvre` 可同时构建订单表格的完整 Web 预览。构建时仅重建 `target/site`。在线试写与 Web 打包使用仓库内同一个预编译 Luau Web 运行时，生成页面无需访问 npm。文档原文、示例与截屏的维护方式见 [site/_docs/README.md](site/_docs/README.md)。[网站工作流](.github/workflows/pages.yml) 校验页面与示例，在 Chrome、Firefox 中测试后部署。更新发行版时同步核对 [下载页面](site/index.html)、[平台命令](site/site.js) 和文档中的版本提示。
 
 ## 许可证
 

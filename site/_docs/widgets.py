@@ -96,7 +96,7 @@ def toolbar(p):
         return f'<a href="{url}" class="{css}" download>{icon("download")}{label}</a>'
 
     if p.path == "components/table":
-        primary = (asset(download("orders", "script"), "订单脚本")
+        primary = ('<!--web-app:orders-->' + asset(download("orders", "script"), "订单脚本")
                    + asset(download(p.slug, p.mode), "Rust 工程", "script-download"))
     elif p.mode == "script":
         primary = (f'<a class="download" href="{DOCS}playground/?example={p.slug}">{icon("play")}在线试写</a>'

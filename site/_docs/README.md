@@ -13,8 +13,14 @@
 ## 在线试写
 
 - [lab_build.py](lab_build.py) 从 `crates/core/src/vm.rs` 提取加载顺序，拼接仓库内真实的 Luau 模块。试写和 CLI 共用[同一份 WebAssembly 运行时](../../crates/cli/web/vendor)，站点构建无需访问 npm。升级由维护者使用 [vendor_web.py](../../scripts/vendor_web.py) 校验上游归档、生成压缩包并保留许可。
-- 每次运行使用独立 Luau VM，切换内置示例复用 Worker 中的 WebAssembly 加载器，编辑或分享的代码使用新 Worker。经 [host.luau](lab/host.luau) 生成有界快照，由 [render.js](lab/render.js) 更新 DOM。网页不提供原生文件、网络、资产或行源。原生效果以桌面窗口为准。
+- 每次运行使用独立 Luau VM，切换内置示例复用 Worker 中的 WebAssembly 加载器，编辑或分享的代码使用新 Worker。经 [host.luau](lab/host.luau) 生成有界快照，由 [render.js](lab/render.js) 更新 DOM。试写环境不提供原生文件、网络、资产或行源。原生效果以桌面窗口为准。
 - 链接只带示例名时可直接运行仓库示例。用户代码在 URL 的 `#code=` 片段中，接收者必须手动运行。不要把私密数据放进分享链接。测试需覆盖超时、语法错误、还原、切换示例及未确认的分享代码。
+
+## 完整 Web 示例
+
+五万笔订单使用 `ui.rows` 和虚拟表格，需要 CLI 的 Web 渲染器。在仓库根目录执行 `python3 -B site/_docs/build.py --cli /path/to/louvre`，即可生成包含「试用订单表格」入口的完整站点。静态文档构建不带 `--cli` 时只展示代码和下载链接。
+
+Pages 先构建静态文档。随后 `check.py --cli` 使用流水线编译的 CLI，把下载目录中的 `orders.luau` 导出为 `docs/examples/orders.html`，再插入入口并检查链接。重复执行会替换生成的示例。Selenium 会实际打开该应用，检查页内跳转、换页后重置选择及新订单号。此项独立于试写工具中的 28 个脚本。
 
 ## 助手首次使用
 
