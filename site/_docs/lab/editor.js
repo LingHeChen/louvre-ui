@@ -191,6 +191,7 @@ export function attachEditor(shell, {copy, toast, asset}) {
       '请给出完整的 ' + name + '，说明改动、实际验证结果和尚未测试的交互。',
       '可用命令包括 ' + ['check', 'inspect', 'run', 'build'].map(cmd =>
         [cli, cmd, name].join(' ') + (cmd === 'inspect' ? ' --json' : '')).join('、') + '。',
+      '若目标为浏览器，先读 ' + docs + 'reference/web.md ，用 ' + cli + ' build ' + name + ' --web 导出站点，追加 --single-file 可离线运行。',
       '', fence + 'luau', code, fence, '', '我的需求', '',
     ];
     copy(message.join('\n'), '已复制源码、文档链接和命令，粘贴后写下需求');

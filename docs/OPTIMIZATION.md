@@ -31,6 +31,32 @@ louvre build examples/optimizer --optimize=speed --in-process sqlite --in-proces
 
 ### 一组实测结果
 
+#### v0.6.0 正式包实测
+
+在 Apple M4、macOS 27.0.1 上使用[正式版 Apple Silicon CLI](https://github.com/LingHeChen/louvre-ui/releases/download/v0.6.0/louvre-ui-0.6.0-macos-arm64.tar.gz)。所有构建采用默认的 `auto` 模式。体积统计磁盘上常规文件的字节数，耗时取一次预热后 9 次测量的中位数。[下载原始数据、文件摘要和复测命令](https://linghechen.github.io/louvre-ui/assets/benchmarks/v0.6.0.json)。
+
+**Web 导出**　单文件内含浏览器运行时、Luau 源码、声明的图片和下载文件。静态目录按各文件原始大小相加，实际传输量受服务器压缩和浏览器缓存影响。计时包含命令行进程启动和写文件，浏览器打开页面的时间另计。
+
+| 导出对象 | 字节数 | 构建中位数 |
+| --- | ---: | ---: |
+| Hello 单文件 | 641,240 | 20.45 ms |
+| Pigment 单文件 | 643,067 | 19.46 ms |
+| Prisme 单文件 | 3,099,322 | 34.08 ms |
+| Prisme 静态目录 | 3,474,798 | 71.16 ms |
+
+在 CLI 解压目录中复测前两项。Prisme 使用[本次图录的源码](https://github.com/LingHeChen/louvre-prisme/tree/9b7c3baa97c4c9bcdf4e7d9bde0554bc95289285)，在该仓库根目录执行后三行，先将 CLI 加入 PATH。
+
+```sh
+louvre build examples/hello.luau --web --force --single-file -o Hello.html
+louvre build examples/web --web --force --single-file -o Pigment.html
+
+louvre sync examples/prisme --locked --offline
+louvre build examples/prisme --web --force --single-file -o Prisme.html
+louvre build examples/prisme --web --force -o prisme-site
+```
+
+**桌面应用**　Hello 为 4.69 MiB，票据核对为 6.37 MiB，计入本地签名。新建项目原子替换入口到终端输出 `Reloaded` 的中位数为 24.29 ms。每轮修改票据核对项目的 `src/report.luau` 后，重新打包的中位数为 158.05 ms。可用下方同一组桌面测试脚本复测。
+
 #### v0.5.0 正式包实测
 
 在 Apple M4、macOS 27.0.1 上使用[正式版 Apple Silicon CLI](https://github.com/LingHeChen/louvre-ui/releases/download/v0.5.0/louvre-ui-0.5.0-macos-arm64.tar.gz)，按默认的 `auto` 模式打包。Hello 应用为 4.66 MiB，票据核对应用为 6.34 MiB。体积统计本地签名后 `.app` 中常规文件的总字节数，1 MiB 为 1,048,576 B。

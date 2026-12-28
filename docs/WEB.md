@@ -33,6 +33,10 @@ return ui.app{
 
 `dev` 和 `run` 只监听 `127.0.0.1`。在浏览器里打开终端显示的 URL，按 Ctrl+C 关闭预览。开发模式监视源码、配置、依赖和声明的资源。构建失败时终端报告错误，页面继续使用上一次成功的输出。构建成功后整页刷新，内存状态重新初始化。浏览器执行期间的 Luau 错误显示在页面上。
 
+### 试用分页表格
+
+[下载 orders.luau](https://linghechen.github.io/louvre-ui/docs/examples/orders.luau) 并执行 `louvre dev orders.luau --web`。脚本按需生成 50,000 笔模拟订单，每次通过 `ui.rows` 交给表格 1,000 行。聚焦表格，用 `Home` 和 `End` 在页内跳转，再用「下一页」切换行源。`louvre run orders.luau` 在桌面运行同一份脚本。详见 [Table 示例](https://linghechen.github.io/louvre-ui/docs/components/table/)。
+
 ## 用完整项目开始
 
 在 CLI 解压目录试用 [Pigment](../examples/web)。它包含 1,024 行颜色数据、SVG 动画和一个 CSS 下载按钮。[桌面入口](../examples/web/src/main.luau) 和 [Web 入口](../examples/web/src/browser.luau) 都调用 [同一份调色板组件](../examples/web/src/palette.luau)。

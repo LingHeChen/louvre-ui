@@ -41,7 +41,7 @@ return ui.Table{
 }
 ```
 
-输入必须是连续数组。每个 key 是非空且页内唯一的 UTF-8 字符串，最长 1024 字节。cells 是 1 到 256 个 UTF-8 字符串组成的连续数组，每行列数一致。空页使用 `ui.rows({})`。每页最大 1024 行、2 MiB，单个 VM 的所有存活页面合计预算 16 MiB，含行和字符串结构开销。用 `rows:len()` 读取数量。筛选和翻页时，按照稳定键重建选择或清空。宿主自定义的 `register_rows` 依旧支持更大的惰性数据集。
+输入必须是连续数组。每个 key 是非空且页内唯一的 UTF-8 字符串，最长 1024 字节。cells 是 1 到 256 个 UTF-8 字符串组成的连续数组，每行列数一致。空页使用 `ui.rows({})`。每页最大 1024 行、2 MiB，桌面端单个 VM 的所有存活页面合计预算 16 MiB，含行和字符串结构开销。用 `rows:len()` 读取数量。筛选和翻页时，按照稳定键重建选择或清空。宿主自定义的 `register_rows` 依旧支持更大的惰性数据集。[纯 Luau 分页示例](https://linghechen.github.io/louvre-ui/docs/examples/orders.luau) 可以直接用 `louvre dev orders.luau --web` 运行。
 
 ### 只读取可见行
 

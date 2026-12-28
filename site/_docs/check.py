@@ -86,6 +86,9 @@ def link_target(href):
     check(url.scheme == "https", f"Non-HTTPS URL {href}")
     if url.netloc != urlsplit(BASE).netloc:
         return
+    # Prisme is published independently on a sibling Pages project.
+    if url.path == "/louvre-prisme/" and url.fragment in ("", "collection"):
+        return
     check(url.path.startswith(urlsplit(BASE).path), f"URL outside project {href}")
     file = SITE / unquote(url.path[len(urlsplit(BASE).path):])
     if file.is_dir():
@@ -211,6 +214,9 @@ def verify():
             script = DOCS / "examples" / (page.slug + ".luau")
             check(script.read_text(encoding="utf-8").rstrip() == snippets[0],
                   "Standalone Luau download differs from Markdown: " + page.path)
+        if page.path == "components/table":
+            orders = DOCS / "examples/orders.luau"
+            check(orders.read_text(encoding="utf-8").rstrip() in snippets, "Stale orders example")
         for url in article.links:
             link_target(urljoin(page.url, url))
         for url in re.findall(r"\]\(([^)\s]+)\)", text):
@@ -243,7 +249,19 @@ def run_examples(cli, replay=False):
         files += [root / "trials/tickets/main.luau", root / "trials/reader"]
         for path in files:
             subprocess.run([cli, "check", path], check=True, cwd=root, timeout=30, stdout=subprocess.DEVNULL)
-        print(f"CLI passed for all {len(files)} standalone and project downloads.")
+            subprocess.run([cli, "check", path, "--web"], check=True, cwd=root, timeout=30, stdout=subprocess.DEVNULL)
+        print(f"Desktop and Web checks passed for all {len(files)} standalone and project downloads.")
+        # Keep both the sample in the manual and the standalone web API snippet executable.
+        for name in ("reference/web", "modules/web"):
+            text = (DOCS / (name + ".md")).read_text(encoding="utf-8")
+            example = re.search(r"^```luau\n(.*?)\n```", text, re.M | re.S)
+            check(example, "No Web example: " + name)
+            entry = root / "main.luau"
+            entry.write_text(example[1], encoding="utf-8")
+            out = root / (name.split("/")[0] + ".html")
+            subprocess.run([cli, "build", entry, "--web", "--single-file", "-o", out], cwd=root, timeout=30,
+                           check=True, stdout=subprocess.DEVNULL)
+            check(out.is_file() and b"louvre" in out.read_bytes(), "Missing Web export: " + name)
         if replay:
             total = 0
             for app, events in (("tickets/main.luau", "tickets-events.json"), ("reader", "reader-events.json")):
@@ -255,6 +273,25 @@ def run_examples(cli, replay=False):
                 check(output["pending_tasks"] == 0 and output["resources"]["timers"] == 0,
                       f"Pending work after replaying {app}")
             print(f"Both downloaded first drafts passed {total} replay steps.")
+            # Generate the same actions against every page, including the last
+            # row and the transition back to a page with a cleared selection.
+            steps = []
+            for page in range(1, 51):
+                if page > 1:
+                    steps.append(dict(op="press", id="next"))
+                steps.extend([dict(op="expect", id="page", text=f"{page} / 50"),
+                              dict(op="expect", id="selected", text="未选择订单")])
+                for index in (1, 7, 1000, 999):
+                    key = f"LV-{(page - 1) * 1000 + index:05d}"
+                    steps.extend([dict(op="row", id="orders", index=index, key=key),
+                                  dict(op="expect", id="selected", text=key)])
+            steps.extend([dict(op="press", id="back"), dict(op="expect", id="selected", text="未选择订单"),
+                          dict(op="expect", id="page", text="49 / 50")])
+            replay_file = root / "orders.json"
+            replay_file.write_text(json.dumps(steps), encoding="utf-8")
+            subprocess.run([cli, "inspect", examples / "orders.luau", "--replay", replay_file, "--json"],
+                           check=True, cwd=root, timeout=60, stdout=subprocess.DEVNULL)
+            print(f"Order table passed {len(steps)} steps across 50 pages.")
 
 
 if __name__ == "__main__":

@@ -51,7 +51,7 @@ louvre-ui run reader
 
 ## 重放交互
 
-压缩包附带当时的事件和断言。它们需要支持 `inspect --replay` 的开发版 CLI。v0.4.0 和 v0.5.0 请按上方步骤手动操作。在包含本文件的目录中执行以下命令。
+压缩包附带当时的事件和断言。请使用 v0.6.0 或更新版本的 CLI 执行 `inspect --replay`。v0.4.0 和 v0.5.0 请按上方步骤手动操作。在包含本文件的目录中执行以下命令。
 
 ```sh
 louvre inspect tickets/main.luau --replay tickets-events.json --json

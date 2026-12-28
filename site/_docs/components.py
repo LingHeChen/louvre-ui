@@ -72,7 +72,7 @@ prop("value", "Prop<number>", "当前数值，默认 0。可直接传入状态�
 prop("min", "number", "范围下界，默认 0。")
 prop("max", "number", "范围上界，默认 100。设置时应大于 min。")
 prop("onChange:num", "(number) -> ()", "接收新的数值，绑定 model 时状态已经写入。")
-prop("source", "Rows", "本例用 Host::register_rows 提供行源。支持 ui.rows 的开发版也可把一页数据转成 Rows。不能直接传 Luau 数组。", True)
+prop("source", "Rows", "本例用 Host::register_rows 提供行源。Luau 项目可用 ui.rows 把一页数据转成 Rows。不能直接传 Luau 数组。", True)
 prop("columns", "{Column}", "至少一列。每列含 title，可选 width（默认 150）和 tabular。上限 256 列。", True)
 prop("columns:list", "{Column}", "省略时显示每行第一项。即使指定列也不显示表头。")
 prop("rowHeight", "number", "固定行高，默认 38，允许 12 到 1000。")
@@ -134,10 +134,10 @@ CONTROLS = [
             "需要读写时绑定数字状态 model，外部控制时用 value 配合 onChange。Home 和 End 可直接移动到范围边界。", "Progress Text Row"),
     Control("Progress", "进度条", "交互", "展示当前值在给定范围中的进度。", "id label value min max style animate",
             "进度条只负责显示，状态通过 value 读取。例子按章节数计算进度，按钮写入状态后进度条随之更新。", "Slider Button Text"),
-    Control("Table", "数据表格", "数据与扩展", "按需读取 Rust 行源，只显示视口内的等高数据行。", "id label source columns " + GRID,
+    Control("Table", "数据表格", "数据与扩展", "按需读取行源，只显示视口内的等高数据行。", "id label source columns " + GRID,
             "示例注册 50,000 行门票。Rust 按 0 起始的索引取行，Luau 事件从 1 开始。排序后要重新创建 Rows，并按稳定键恢复选择或清空 selected。", "VirtualList Scroll Slot", "rust"),
     Control("VirtualList", "虚拟列表", "数据与扩展", "用无表头的虚拟行浏览大列表。", "id label source columns:list " + GRID,
-            "示例仅在访问对应行时生成展厅名称。行读取函数应快速且无副作用。普通 Luau 数组请用 Scroll 和子节点，或由 Rust 转成 Rows。", "Table Scroll Column", "rust"),
+            "示例仅在访问对应行时生成展厅名称。行读取函数应快速且无副作用。桌面和 Web 应用也可以用 ui.rows 创建分页行源，参见 Table 的纯 Luau 示例。", "Table Scroll Column", "rust"),
     Control("Slot", "宿主插槽", "数据与扩展", "在宿主界面中为动态模块预留一个挂载位置。", "id:slot label style",
             "Slot 必须是宿主的空节点，不传子控件。Rust 用 Module::new 指定模块名和插槽 id。插件工程也可通过 louvre.toml 的 extensions 建立映射。", "Div Column VirtualList", "rust"),
     Control("Canvas", "画布", "图形", "在局部坐标系内叠放几何形状。", BOX,

@@ -86,7 +86,9 @@ class Page:
 
     def export(self, pages):
         text = f"# Louvre UI · {self.full_title}\n\n{self.summary}\n\n[网页]({self.url}) · [文档索引]({BASE}llms.txt)\n\n"
-        if self.mode:
+        if self.path == "components/table":
+            text += "本页包含桌面和 Web 通用的 Luau 分页脚本，以及 Rust 宿主示例。\n\n"
+        elif self.mode:
             text += f"示例类型：{KIND[self.mode]}。"
             if self.mode == "rust":
                 text += "需要 Rust 宿主与桌面环境。"
@@ -154,6 +156,20 @@ def sample(slug, title, mode, file, expectation=""):
 
 def component(c):
     text = sample(c.slug, c.name + " " + c.label, c.kind, c.code, c.advice)
+    if c.slug == "table":
+        script = HERE / "examples/orders.luau"
+        text = f"""## 纯 Luau 分页表格
+
+[下载 orders.luau]({download("orders", "script")}) · [查看源码]({src_url(script)})
+
+只需[预编译 CLI]({RELEASE}) 即可生成模拟订单并在桌面或浏览器里翻页。每页 1,000 笔，共 50 页。选中一行后，标题旁会显示订单号。按下一页，选择会清空。在浏览器里聚焦表格，按 `Home` 和 `End` 可跳到当前页首尾。最后一页的末行是 `LV-50000`。
+{code("sh", "louvre dev orders.luau --web" + chr(10) + "louvre build orders.luau --web --single-file -o orders.html" + chr(10) + "louvre run orders.luau")}
+逐条运行，关闭预览后再执行下一条。`ui.computed` 仅在页码变化时生成新行源。选行和窗口伸缩都复用这一页。`row.index` 从 1 开始，`row.key` 跨页标识订单。替换行源时应清空选择，或用稳定键重新查找当前行号。
+
+`ui.rows` 一页最多 1,024 行和 2 MiB。下方的 Rust 示例提供 50,000 行的连续滚动，适合已有原生数据源的桌面应用。
+
+""" + text
+        text += "\n## 分页脚本全文\n\n" + source(script)
     props = c.props()
     text += "\n## 属性与事件\n\n"
     if props:
@@ -193,6 +209,8 @@ def library(lib):
 """
     if lib.name == "globals":
         note = "`async` 和 `await` 由运行时注入。使用 `async(function() ... end)`，Luau 不支持 `async function()`。"
+    elif lib.name == "web":
+        note = f"将下面的代码保存为 `view.luau`，使用 `louvre dev view.luau --web`。需要桌面支持时请拆分入口，参见{ref('Web 打包手册', 'reference/web')}。"
     elif lib.name == "host":
         note = "示例中的宿主能力由应用注册。请先在 Rust 端实现相应名称。"
     else:
@@ -211,7 +229,7 @@ def library(lib):
     name = "async / await" if lib.name == "globals" else lib.name
     related = {"ui": ("components", "reference/api"), "globals": ("guides/async", "modules/task"),
                "host": ("reference/api", "reference/modules"), "state": ("guides/state", "guides/lifecycle"),
-               "router": ("guides/routes", "reference/api")}
+               "router": ("guides/routes", "reference/api"), "web": ("reference/web", "guides/project")}
     more = ("reference/standard-library", "reference/packages" if lib.install else "reference/api")
     return Page(lib.path, lib.label, lib.summary, body, name, lib.section, lib.group + " " + lib.name,
                 related=related.get(lib.name, more))
@@ -219,6 +237,7 @@ def library(lib):
 
 REFERENCES = {
     "CLI": ("命令行 CLI", "下载、热更新、运行脚本、自定义命令与跨平台打包。"),
+    "WEB": ("发布 Web 应用", "从 Luau 脚本或项目导出静态站点、离线 HTML，了解浏览器 API 和平台限制。"),
     "API": ("框架与宿主 API", "组件、任务、路由、事务与 Rust 宿主的核心约定。"),
     "CONTROLS": ("控件与原生交互", "样式字段、主题令牌、动画、键盘、输入法与无障碍。"),
     "STANDARD-LIBRARY": ("标准库与权限", "导入内置模块、开通权限、读取文件、发起网络请求。"),

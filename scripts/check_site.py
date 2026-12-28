@@ -70,8 +70,9 @@ def check_playground(browser, url, find, wait):
         check(find(".sim-body > [data-kind]").is_displayed(), "No actual frame in " + key)
         check(find(".source-name [data-script-name]").text == key + ".luau", "Wrong script name: " + key)
         commands = [e.text for e in browser.find_elements("css selector", ".desktop-command code")]
-        check(commands == [f"louvre {action} {key}.luau" for action in ("check", "run", "dev", "build")],
-              "Wrong desktop commands: " + key)
+        desktop = [f"louvre {action} {key}.luau" for action in ("check", "run", "dev", "build")]
+        web = [f"louvre dev {key}.luau --web", f"louvre build {key}.luau --web", f"louvre build {key}.luau --web --single-file"]
+        check(commands == desktop + web, "Wrong desktop or Web commands: " + key)
 
     menu.select_by_value("tickets")
     state()
@@ -102,7 +103,7 @@ def check_playground(browser, url, find, wait):
     wait.until(lambda _: find("#clipboard").is_displayed())
     message = find("#clipboard textarea").get_property("value")
     check(custom in message and "llms-quickstart.txt" in message and "components/button.md" in message
-          and "louvre inspect button.luau --json" in message, "Incomplete prompt for the current script")
+          and "louvre inspect button.luau --json" in message and "louvre build button.luau --web" in message, "Incomplete prompt for the current script")
     find("#clipboard [data-close]").click()
     find(".lab-next a").click()
     check("#code=" in browser.current_url, "Desktop instructions discarded the shared source")
@@ -121,7 +122,7 @@ def check_playground(browser, url, find, wait):
     state()
     find(".sim-body button").click()
     wait.until(lambda _: "已收藏 1" in find(".sim-body").text)
-    print(f"Playground: {len(samples)} scripts, desktop commands, AI prompt, form, link review and error recovery passed.")
+    print(f"Playground: {len(samples)} scripts, desktop and Web commands, AI prompt, form, link review and error recovery passed.")
 
 
 def check_browser(name):
@@ -203,6 +204,9 @@ def check_browser(name):
                     for action in ("dev", "build"):
                         check(find("#" + action).get_property("textContent") == f"{executable} {action} {script}",
                               f"Wrong {action} command for {system}")
+                    check(find("#build-web").get_property("textContent") == f"{executable} build {script} --web --single-file",
+                          f"Wrong single-file export command for {system}")
+                    check(find("#web-output").text.replace("\\", "/") == "examples/dist/web.html", "Wrong HTML path")
                 browser.set_window_size(500, 860)
                 center("header")
                 wait.until(lambda _: find("#menu").is_displayed())
@@ -306,6 +310,8 @@ def main():
     check(expected == downloads, f"Wrong downloads: {expected ^ downloads}")
     check(f"{base}/SHA256SUMS" in page.references, "Missing release checksums")
     check("docs/reference/cli/" in page.references, "Missing link to the CLI manual")
+    check("docs/reference/web/" in page.references, "Missing Web guide link")
+    check("--web --single-file" in (SITE / "docs/reference/web.md").read_text(encoding="utf-8"), "Missing offline export")
     manual = (SITE / "docs/reference/cli.md").read_text(encoding="utf-8")
     manifest = json.loads((SITE / "docs/manifest.json").read_text(encoding="utf-8"))
     tag = f"v{version}"

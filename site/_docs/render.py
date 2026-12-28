@@ -85,7 +85,7 @@ def relative_links(content, prefix):
 
 def render_page(p, pages, cache):
     root = "../" * len(p.path.split("/")) if p.path else "./"
-    title = esc(p.full_title + (" · Louvre UI 文档" if p.path else " · Luau 桌面框架"))
+    title = esc(p.full_title + (" · Louvre UI 文档" if p.path else " · Luau 桌面和 Web 框架"))
     headings = []
     content = ""
     if not p.path:

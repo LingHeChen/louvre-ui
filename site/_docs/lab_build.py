@@ -1,30 +1,12 @@
 """Package the optional, lazy-loaded in-browser Luau preview."""
-from hashlib import sha256
+import gzip
 import re
 import shutil
-import tarfile
-from urllib.request import urlopen
 
 from catalog import HERE, ROOT
 
-ARCHIVE = "luau-web-1.5.1.tgz"
-SHA256 = "4be7763e4c96039b3f4638554f65fc1059d3e191b01e2e32932de08bba1b6386"
-URL = f"https://registry.npmjs.org/luau-web/-/{ARCHIVE}"
 LAB = HERE / "lab"
-
-
-def dependency():
-    archive = ROOT / "target/docs-deps" / ARCHIVE
-    if not archive.is_file():
-        archive.parent.mkdir(exist_ok=True, parents=True)
-        with urlopen(URL, timeout=30) as response:
-            data = response.read(1_500_000)
-        if sha256(data).hexdigest() != SHA256:
-            raise ValueError(f"Unexpected content from {URL}")
-        archive.write_bytes(data)
-    if sha256(archive.read_bytes()).hexdigest() != SHA256:
-        raise ValueError(f"Unexpected digest for {archive}")
-    return archive
+VENDOR = ROOT / "crates/cli/web/vendor"
 
 
 def runtime():
@@ -45,19 +27,6 @@ def runtime():
     return adapter.replace("-- @louvre-core@", "\n".join(chunks))
 
 
-def asyncify_in_worker(source):
-    # luau-web 1.5.1 ships a single-file WASM image. Its Asyncify glue uses the same
-    # web loader in a window and worker, but the generated assertion excludes all
-    # workers. Support only our dedicated worker. Never run a user's VM on the page.
-    guard = (b'assert(!ENVIRONMENT_IS_WORKER,"worker environment detected but not enabled at build time '
-             b'(add `worker` to `-sENVIRONMENT` to enable)");')
-    if source.count(guard) != 1 or b"ENVIRONMENT_IS_WEB||ENVIRONMENT_IS_WORKER" not in source:
-        raise ValueError("Re-check Asyncify worker support when upgrading Luau Web")
-    dedicated = (b'assert(!ENVIRONMENT_IS_WORKER||(typeof DedicatedWorkerGlobalScope==="function"'
-                 b'&&globalThis instanceof DedicatedWorkerGlobalScope),"Expected a dedicated Luau worker");')
-    return source.replace(guard, dedicated)
-
-
 def cache_imports(out, cache):
     """Keep static imports, Worker and runtime on the same revision across a Pages deploy."""
     for module in out.glob("*.js"):
@@ -71,22 +40,13 @@ def generate(out):
     for src in sorted(list(LAB.glob("*.js")) + list(LAB.glob("*.css"))):
         shutil.copyfile(src, out / src.name)
     (out / "runtime.txt").write_text(runtime(), encoding="utf-8")
-    with tarfile.open(dependency()) as files:
-        for file in ("index.js", "lib/Luau.Web.Asyncify.js", "lib/Luau.Web.JSPI.js"):
-            dest = out / "engine" / file
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            member = files.getmember("package/src/" + file)
-            if not member.isfile() or member.size > 2_000_000:
-                raise ValueError(f"Invalid JS bundle: {file}")
-            content = files.extractfile(member).read()
-            if file.endswith(".Asyncify.js"):
-                content = asyncify_in_worker(content)
-            dest.write_bytes(content)
-        licenses = "Luau Web 1.5.1 · https://github.com/xNasuni/luau-web\n\n"
-        licenses += "Louvre UI adapts the Asyncify loader for execution in a dedicated Web Worker.\n\n"
-        licenses += files.extractfile("package/LICENSE").read().decode("utf-8")
-    licenses += "\n\nLuau · https://github.com/luau-lang/luau\n\n"
-    licenses += (LAB / "LUAU-LICENSE.txt").read_text(encoding="utf-8")
+    # The playground accepts untrusted edits, so keep the restricted host,
+    # its bounds and watchdog, but load the exact WASM runtime shipped by the CLI.
+    engine = out / "engine"
+    engine.mkdir(exist_ok=True)
+    code = gzip.decompress((VENDOR / "luau-web.js.gz").read_bytes())
+    (engine / "index.js").write_bytes(code + b"\nexport { LuauState };\n")
+    licenses = (VENDOR / "LICENSE.txt").read_text(encoding="utf-8")
     licenses += "\n\nLouvre UI · https://github.com/LingHeChen/louvre-ui\n\n"
     licenses += (ROOT / "LICENSE").read_text(encoding="utf-8")
     (out / "licenses.txt").write_text(licenses, encoding="utf-8")

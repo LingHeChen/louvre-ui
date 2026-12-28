@@ -170,7 +170,7 @@ h1 em { font-weight: 458; color: var(--blue); letter-spacing: -.043em; }
 .secondary { color: var(--ink); border-color: var(--rule); background: var(--paper); }
 .secondary:hover { border-color: var(--blue); background: var(--base); transform: translateY(-1px); }
 .button:active { transform: translateY(1px); }
-.platforms { margin-top: 27px; gap: 23px; color: var(--muted); }
+.platforms { flex-wrap: wrap; margin-top: 27px; gap: 23px; color: var(--muted); }
 .platforms li { gap: 7px; font-size: 14px; font-weight: 480; }
 .platforms .icon { width: 16px; height: 16px; }
 .platforms .linux { width: 18px; height: 18px; }
@@ -347,6 +347,7 @@ dd span { font-size: .45em; font-style: italic; letter-spacing: -.035em; }
 .commands p { color: var(--muted); margin: 22px 0 10px; font-size: 15px; line-height: 1.6; }
 .commands .tip { font-size: 13px; color: var(--fine); margin: 12px 0 0; }
 .tip code { margin-left: 4px; }
+.tip .text-link { font-size: inherit; }
 .shell {
   display: flex;
   align-items: center;

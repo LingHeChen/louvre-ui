@@ -12,7 +12,7 @@
 
 ## 在线试写
 
-- [lab_build.py](lab_build.py) 从 `crates/core/src/vm.rs` 提取加载顺序，拼接仓库内真实的 Luau 模块。首次构建从 npm 下载 `luau-web@1.5.1` 并校验固定的 SHA-256，仅提取运行所需脚本和许可，后续构建复用 `target/docs-deps`。该版本的 Asyncify 加载器已经共用 Web 和 Worker 的资源加载逻辑，但默认断言会拒绝 Worker。构建脚本对这条断言增加专用 Worker 支持，保存上游许可并明确标注更改。升级时重新核对上游原生支持、版本、摘要及允许提取的文件。
+- [lab_build.py](lab_build.py) 从 `crates/core/src/vm.rs` 提取加载顺序，拼接仓库内真实的 Luau 模块。试写和 CLI 共用[同一份 WebAssembly 运行时](../../crates/cli/web/vendor)，站点构建无需访问 npm。升级由维护者使用 [vendor_web.py](../../scripts/vendor_web.py) 校验上游归档、生成压缩包并保留许可。
 - 每次运行使用独立 Luau VM，切换内置示例复用 Worker 中的 WebAssembly 加载器，编辑或分享的代码使用新 Worker。经 [host.luau](lab/host.luau) 生成有界快照，由 [render.js](lab/render.js) 更新 DOM。网页不提供原生文件、网络、资产或行源。原生效果以桌面窗口为准。
 - 链接只带示例名时可直接运行仓库示例。用户代码在 URL 的 `#code=` 片段中，接收者必须手动运行。不要把私密数据放进分享链接。测试需覆盖超时、语法错误、还原、切换示例及未确认的分享代码。
 
@@ -33,7 +33,7 @@ python3 -B site/_docs/check.py --cli target/debug/louvre --replay
 cargo test --locked --no-default-features --manifest-path site/_docs/host/Cargo.toml
 ```
 
-`--replay` 使用开发版 CLI 直接对下载包内的两个应用执行 25 步操作和断言，再检查待执行任务和定时器是否归零。使用不支持回放的 CLI 时去掉此参数。`host/tests/ai_trials.rs` 从 `trials` 加载原稿，测试计算、按钮禁用、暂停和组件卸载。宿主示例的下载包只带独立运行所需文件，不依赖仓库里的试用代码。
+`--replay` 使用 v0.6.0 或更新的 CLI 直接对下载包内的两个应用执行 25 步操作和断言，再检查待执行任务和定时器是否归零。使用不支持回放的 CLI 时去掉此参数。`host/tests/ai_trials.rs` 从 `trials` 加载原稿，测试计算、按钮禁用、暂停和组件卸载。宿主示例的下载包只带独立运行所需文件，不依赖仓库里的试用代码。
 
 `check.py` 核对 SDK 中公开的组件和内置模块、HTML 与 Markdown 的代码一致性、站内链接和锚点、示例压缩包、搜索与 AI 清单。使用 Selenium 的浏览器测试见 [Pages 工作流](../../.github/workflows/pages.yml)。运行截图中的实际桌面窗口仍需对应的图形环境。
 

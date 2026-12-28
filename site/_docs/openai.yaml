@@ -1,4 +1,4 @@
 interface:
   display_name: "Louvre UI"
-  short_description: "Build and check Luau desktop apps with Louvre UI"
-  default_prompt: "Use $louvre-ui to build and verify a small Luau desktop app."
+  short_description: "Build and check Luau desktop and Web apps with Louvre UI"
+  default_prompt: "Use $louvre-ui to build and verify a Luau app for the requested platform."

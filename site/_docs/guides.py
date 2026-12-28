@@ -22,6 +22,12 @@ guide("first-window", "第一个窗口", "从一个 Luau 文件开始，运行�
 3. `ui.state(0, "visited")` 创建计数状态。`onClick` 只负责更新它，`ui.binding` 读取最新值并生成文字。
 4. 用 `dev` 打开脚本，将按钮文案改为「下一站」后保存。兼容的命名状态可以随热更新保留。
 
+## 在浏览器里打开同一份脚本
+
+下载上方的示例后，执行 `louvre dev first-window.luau --web`，在浏览器里打开终端给出的网址。修改文案并保存，页面会重新加载，计数从零开始。用 `louvre build first-window.luau --web --single-file` 导出 `dist/web.html`，即可离线使用。
+
+查看{ref("Web 打包手册", "reference/web")}了解静态部署和项目入口。可在 [Prisme 图录](https://linghechen.github.io/louvre-prisme/#collection) 试用实际打包的界面。
+
 ## 看不到窗口时
 
 `check` 仅校验应用。请使用 `run` 或 `dev` 打开窗口。桌面程序需要图形环境，Linux 还需可用的 GPU 驱动和 X11 或 Wayland。排查命令、系统要求和发行包签名状态见{ref("CLI 手册", "reference/cli")}。

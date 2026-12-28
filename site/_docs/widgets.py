@@ -91,14 +91,20 @@ def toolbar(p):
           <span>{size:,} 字节</span><a href="{p.markdown}" class="md-link">本页 Markdown</a></div>
         <div class="trial-intro">{icon("play")}<a href="{DOCS}playground/?example=tickets">试试 AI 写的票价计算器</a>
           <a href="#两次-ai-试用">查看试用记录 {icon("arrow")}</a></div>"""
+
+    def asset(url, label, css="download"):
+        return f'<a href="{url}" class="{css}" download>{icon("download")}{label}</a>'
+
+    if p.path == "components/table":
+        primary = (asset(download("orders", "script"), "订单脚本")
+                   + asset(download(p.slug, p.mode), "Rust 工程", "script-download"))
+    elif p.mode == "script":
+        primary = (f'<a class="download" href="{DOCS}playground/?example={p.slug}">{icon("play")}在线试写</a>'
+                   + asset(download(p.slug, p.mode), "下载脚本", "script-download"))
     elif p.mode:
-        filename = "下载脚本" if p.mode == "script" else "下载工程"
-        primary = f'<a href="{download(p.slug, p.mode)}" class="download" download>{icon("download")}{filename}</a>'
+        primary = asset(download(p.slug, p.mode), "下载工程")
     else:
         primary = ""
-    if p.mode == "script":
-        primary = (f'<a class="download" href="{DOCS}playground/?example={p.slug}">{icon("play")}在线试写</a>'
-                   + primary.replace('class="download"', 'class="script-download"'))
     action = copy_button("page", "复制给 AI")
     return f"""<div class="toolbar">{primary}
         {action}
@@ -150,6 +156,8 @@ def page_title(p, pages):
     else:
         trail += f"<span>{GROUPS[p.group]}</span>"
     mode = f'<span class="mode {p.mode}">{KIND[p.mode]}</span>' if p.mode else ""
+    if p.path == "components/table":
+        mode = '<span class="mode">Luau / Rust</span>'
     title = f'<span lang="en">{esc(p.name)}</span> <small>{esc(p.title)}</small>' if p.name else esc(p.title)
     return f"""<div class="trail">{trail}</div>
     <div class="title"><h1>{title}</h1>{mode}</div>
@@ -192,11 +200,11 @@ def home(pages):
             <strong>{title}</strong><span>{desc}</span>""", "door")
     features = "".join(component_card(pages["components/" + name]) for name in ("button", "input", "slider", "canvas", "table", "virtual-list"))
     links = "".join(a(pages[path], esc(pages[path].full_title) + icon("arrow"))
-                    for path in ("guides/project", "guides/form", "guides/async", "reference/cli", "reference/packages", "reference/api"))
+                    for path in ("guides/project", "guides/form", "reference/web", "reference/cli", "reference/packages", "reference/api"))
     return f"""<section class="hero">
         <div class="eyebrow">Documentation <a class="version-link" href="{RELEASE}">{VERSION}</a></div>
         <h1 lang="en">Louvre <em>UI</em> <span lang="zh-CN">文档</span></h1>
-        <p>用 Luau 编写桌面界面，<br>由 Rust 和 GPUI 渲染。</p>
+        <p>用 Luau 编写界面，<br>发布到桌面和 Web。</p>
         <div class="hero-actions">
           {a(pages["playground"], icon("play") + "在线试写", "primary")}
           {a(pages["guides/first-window"], "快速开始" + icon("arrow"), "secondary")}</div>

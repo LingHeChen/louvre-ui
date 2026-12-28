@@ -1,0 +1,141 @@
+{
+  "release": "v0.6.0",
+  "commit": "42bb1bf143b7e529901aa6c4f7f7a179faa35fd2",
+  "archive": "https://github.com/LingHeChen/louvre-ui/releases/download/v0.6.0/louvre-ui-0.6.0-macos-arm64.tar.gz",
+  "archive_sha256": "e0eba3a8c5f6a0ee4664dfe32be09fad51c52c8d6382c3bef56eebc44c59750d",
+  "cli_sha256": "8d49b85af89a5ebe2ef01ea22d9cbe6b0bb40e785decfc87d78d878231bf66b8",
+  "system": "macOS 27.0.1",
+  "cpu": "Apple M4",
+  "commands": [
+    "python3 -B scripts/bench_optimize.py ./louvre --rounds 9 --output bench",
+    "python3 -B scripts/bench_reload.py ./louvre --rounds 9"
+  ],
+  "mode": "auto",
+  "rounds": 9,
+  "regular_file_bytes": {
+    "hello.app": 4917239,
+    "票据核对.app": 6681072
+  },
+  "project_atomic_save_to_reloaded": {
+    "median_ms": 24.29,
+    "samples_ms": [
+      78.68,
+      27.44,
+      23.62,
+      33.75,
+      24.43,
+      24.29,
+      17.34,
+      18.57,
+      18.95
+    ]
+  },
+  "receipt_module_rebuild": {
+    "first_ms": 166.01,
+    "median_ms": 158.05,
+    "peak_rss_bytes_median": 30490624,
+    "warm_ms": [
+      202.21,
+      253.79,
+      160.81,
+      151.93,
+      153.03,
+      163.19,
+      144.45,
+      158.05,
+      120.41
+    ]
+  },
+  "web": {
+    "prisme_source": "https://github.com/LingHeChen/louvre-prisme/tree/9b7c3baa97c4c9bcdf4e7d9bde0554bc95289285",
+    "prisme_package_sha256": "b72e33ae53492aa0dcf341ff38df111cd9325ebbde3e7a0ff4907d15dd04aed3",
+    "method": "Sizes count uncompressed regular files on disk. Timing uses scripts/bench_optimize.py measure() and includes process startup. Run hello.luau and examples/web from the extracted CLI, then sync and build examples/prisme from the indicated Prisme checkout.",
+    "prisme_prepare": "louvre sync examples/prisme --locked --offline",
+    "exports": {
+      "Hello.html": {
+        "command": "louvre build examples/hello.luau --web --force --single-file -o Hello.html",
+        "bytes": 641240,
+        "build": {
+          "first_ms": 22.96,
+          "median_ms": 20.45,
+          "peak_rss_bytes_median": 15826944,
+          "warm_ms": [
+            23.71,
+            23.28,
+            26.2,
+            20.45,
+            21.18,
+            19.75,
+            18.17,
+            18.76,
+            19.12
+          ]
+        },
+        "sha256": "af31a9a9c0bd302657a3130884328c6f9763161e7b62a7a58b094dc1987cd04e"
+      },
+      "Pigment.html": {
+        "command": "louvre build examples/web --web --force --single-file -o Pigment.html",
+        "bytes": 643067,
+        "build": {
+          "first_ms": 23.02,
+          "median_ms": 19.46,
+          "peak_rss_bytes_median": 16613376,
+          "warm_ms": [
+            18.86,
+            17.14,
+            19.68,
+            19.05,
+            17.35,
+            19.46,
+            20.47,
+            33.59,
+            33.35
+          ]
+        },
+        "sha256": "9ed993667a9eb634197673465c21e8d8227afac4bf056491bfe3034ee84bcd22"
+      },
+      "Prisme.html": {
+        "command": "louvre build examples/prisme --web --force --single-file -o Prisme.html",
+        "bytes": 3099322,
+        "build": {
+          "first_ms": 148.4,
+          "median_ms": 34.08,
+          "peak_rss_bytes_median": 31195136,
+          "warm_ms": [
+            34.08,
+            39.44,
+            32.66,
+            28.74,
+            37.1,
+            41.8,
+            29.86,
+            30.22,
+            39.49
+          ]
+        },
+        "sha256": "b98afbead13288b598282abef766eb272f97476fbc277bddb9617142151949fc"
+      },
+      "prisme-site": {
+        "command": "louvre build examples/prisme --web --force -o prisme-site",
+        "bytes": 3474798,
+        "build": {
+          "first_ms": 54.71,
+          "median_ms": 71.16,
+          "peak_rss_bytes_median": 22544384,
+          "warm_ms": [
+            71.16,
+            73.88,
+            68.76,
+            71.59,
+            67.97,
+            71.26,
+            74.86,
+            71.13,
+            68.86
+          ]
+        },
+        "manifest_sha256": "93b359e18e59781892194d842fa6e20e06f738026f571d5351e639bf13aa80c6"
+      }
+    }
+  }
+}

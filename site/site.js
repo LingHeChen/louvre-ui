@@ -16,7 +16,7 @@ const labels = [...$$('[data-en], [data-label]')].map(node => {
 
 function translate() {
   root.lang = english ? 'en' : 'zh-CN';
-  document.title = english ? 'Louvre UI · Native desktop apps in Luau' : originalTitle;
+  document.title = english ? 'Louvre UI · Luau apps for desktop and web' : originalTitle;
   for (const {node, aria, zh, en} of labels) {
     const content = english ? en : zh;
     if (aria) node.ariaLabel = content;
@@ -99,6 +99,8 @@ function setOS(os) {
   const command = windows ? '.\\louvre.exe' : './louvre';
   const script = windows ? '.\\examples\\hello.luau' : 'examples/hello.luau';
   for (const action of ['dev', 'build']) $('#' + action).textContent = [command, action, script].join(' ');
+  $('#build-web').textContent = [command, 'build', script, '--web', '--single-file'].join(' ');
+  $('#web-output').textContent = windows ? 'examples\\dist\\web.html' : 'examples/dist/web.html';
   $('#output').textContent = windows ? 'examples\\dist\\hello.exe' :
     os === 'macos' ? 'examples/dist/hello.app' : 'examples/dist/hello';
 }

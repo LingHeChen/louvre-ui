@@ -21,6 +21,8 @@ class Library:
 
     @property
     def group(self):
+        if self.name == "web":
+            return "仅 Web"
         if self.name == "globals":
             return "全局函数"
         return "项目依赖" if self.install else "内置模块"
@@ -49,6 +51,12 @@ def add(name, label, summary, example, permission="", source="", install=""):
 group = "界面与任务"
 add("ui", "界面", "构建控件树、组件与路由。入口可以直接返回节点或 ui.app。",
     'return ui.Text { "你好，Louvre" }')
+add("web", "浏览器", "仅 Web 目标可导入。读取视口、安全区和片段路由，控制焦点、滚动与下载。",
+    '''local ui = require("ui")
+return ui.component{key="responsive", render=function()
+    local view = web.viewport()
+    return ui.Text{string.format("%d × %d", view.width, view.height)}
+end}''')
 add("state", "状态与订阅", "创建可写状态和惰性计算。effect 与 watch 的返回值可用于停止订阅。",
     '''local count = state.new(1)
 local double = state.computed(function() return count:get() * 2 end)

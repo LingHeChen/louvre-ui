@@ -11,11 +11,11 @@ default = ["desktop"]
 desktop = ["dep:louvre-gpui"]
 
 [dependencies]
-louvre-ui = { git = "https://github.com/LingHeChen/louvre-ui.git", rev = "ae319edc0c38366fe953346ffb9c074d81a85ea4" }
-louvre-gpui = { git = "https://github.com/LingHeChen/louvre-ui.git", rev = "ae319edc0c38366fe953346ffb9c074d81a85ea4", optional = true }
+louvre-ui = { git = "https://github.com/LingHeChen/louvre-ui.git", rev = "42bb1bf143b7e529901aa6c4f7f7a179faa35fd2" }
+louvre-gpui = { git = "https://github.com/LingHeChen/louvre-ui.git", rev = "42bb1bf143b7e529901aa6c4f7f7a179faa35fd2", optional = true }
 
 [patch.crates-io]
-xattr = { git = "https://github.com/LingHeChen/louvre-ui.git", rev = "ae319edc0c38366fe953346ffb9c074d81a85ea4" }
+xattr = { git = "https://github.com/LingHeChen/louvre-ui.git", rev = "42bb1bf143b7e529901aa6c4f7f7a179faa35fd2" }
 
 [profile.dev]
 debug = 0

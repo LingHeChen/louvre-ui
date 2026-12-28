@@ -9,11 +9,11 @@ from agent import START, SKILL, EVALUATION, TRIALS, TICKETS, RECIPES, prompt, ta
 
 RULES = f"""{STABLE} 支持 GitHub 直装、`sync`、`analyze` 和 `--optimize`。使用预编译包和默认模式打包无需 Rust。编译原生扩展源码或定制运行时需要 Rust。
 
-- 使用正式版时，按手册中的版本标注选择 API。`inspect --replay` 和 `ui.rows` 目前仅在 main 开发版提供。
+- 桌面用 `inspect --replay` 回放事件。Web 用 `louvre check . --web` 和浏览器验证，`build . --web` 导出站点，加 `--single-file` 导出离线 HTML。
 - 单文件入口从 `local ui = require("ui")` 开始，返回控件、组件或 `ui.app`。相对导入、自定义脚本、外部资源或需要权限的依赖请使用 `louvre.toml` 项目。
 - 使用 `ui.state` 保存可写状态。需要自动更新的属性直接传状态或 `ui.binding`。`render` 和绑定函数必须只读。保留 `ui.component {{ key, render }}` 返回的对象以便复用。
 - `async` 和 `await` 是全局函数。写 `async(function() ... end)`，其他模块用 `require`。项目依赖要先安装，权限按需声明。
-- `Table` 与 `VirtualList` 示例用 Rust 行源。示例的 `Slot` 内容由宿主挂载。不能把 Luau 数组当作行源。`Image` 示例包含声明过的 SVG 资源。
+- `Table` 与 `VirtualList` 可用 `ui.rows`，宿主示例用 Rust 行源。示例的 `Slot` 内容由宿主挂载。不能把 Luau 数组当作行源。`Image` 示例包含声明过的 SVG 资源。
 - 先阅读具体组件的属性表和示例，再写代码。请给出文件名、依赖、权限，以及 `louvre check`、`run`、`dev` 和 `build` 的适用命令。不要声称已执行没有实际运行的检查。"""
 
 PROMPT = prompt()
@@ -100,20 +100,22 @@ def make_pages():
         Page("modules", "模块与扩展", "查阅内置模块、全局异步函数和可选依赖的用法与接口声明。",
              "先确认模块能否直接导入。可选包须在项目中安装，宿主授权以实际配置为准。\n\n" + index_body(libs),
              keywords="packages 扩展 函数 权限 模块 标准库 sdk"),
-        Page("reference", "参考手册", "从仓库同步的完整技术文档，包含 CLI、运行时、包管理和 Rust 集成。", listing(refs)),
+        Page("reference", "参考手册", "从仓库同步的完整技术文档，包含 CLI、Web 发布、运行时、包管理和 Rust 集成。", listing(refs)),
         Page("ai", "给 AI 的文档", "把提示词发给能联网的助手，在末尾写下需求。离线时可直接粘贴上手文档，或导入 Skill。", ai_text(),
              keywords="大模型 AI LLM llms.txt llms-quickstart Skill Markdown JSON 编程助手 agent 智能体 上下文 索引"),
     ]
     pages.append(Page("playground", "在线试写", "直接编辑和运行 Luau，体验状态、控件、路由和异步任务。",
-        f"在[在线试写]({DOCS}playground/)选择下方示例。网页使用 WebAssembly 运行 Luau 并通过 DOM 显示界面。实际布局和平台能力请用桌面 CLI 验证。\n\n"
+        f"在[在线试写]({DOCS}playground/)选择下方示例。网页使用 WebAssembly 运行 Luau 并通过 DOM 显示界面。在线试写在受限环境中运行。正式发布时请用 CLI 在目标平台验证。\n\n"
         "点击「复制给 AI」会将当前脚本、文档链接和验证命令复制到剪贴板。粘贴后再写出具体需求。下载脚本后，在下载目录按文件名运行对应命令。"
-        f"例如下载票价计算器后，执行 `louvre check tickets.luau`，再用 `louvre run tickets.luau` 打开窗口。详见 {ref('桌面 CLI', 'reference/cli')}。\n\n"
+        f"例如下载票价计算器后，执行 `louvre check tickets.luau`，再用 `louvre run tickets.luau` 打开窗口。如果需要离线网页，执行 `louvre build tickets.luau --web --single-file`。详见{ref('命令行手册', 'reference/cli')}和{ref('发布 Web 应用', 'reference/web')}。\n\n"
         + listing([p for p in GUIDES + controls if p.mode == "script"])
         + f"\n- [AI 初稿 · 票价计算器]({TICKETS}) · [在线运行]({DOCS}playground/?example=tickets)\n",
         keywords="playground 在线运行 试用 编辑器 预览 体验 代码 执行 演示 示例"))
-    home = Page("", "Louvre UI 文档", "用 Luau 编写桌面界面，由 Rust 和 GPUI 渲染。", f"""## 开始使用
+    home = Page("", "Louvre UI 文档", "用 Luau 编写原生桌面应用、静态网站和离线 HTML。", f"""## 开始使用
 
-[下载 {VERSION} 桌面 CLI]({RELEASE})，使用 `louvre` 运行、热更新和打包 Luau 示例，无需安装 Rust。请先阅读{ref("第一个窗口", "guides/first-window")}。
+[下载 {VERSION} 桌面 CLI]({RELEASE})，使用 `louvre` 运行、预览和打包 Luau 示例，无需安装 Rust。从{ref("第一个窗口", "guides/first-window")}开始，也可以直接{ref("发布 Web 应用", "reference/web")}。
+
+[浏览用 Louvre UI 编写的 Prisme 组件图录](https://linghechen.github.io/louvre-prisme/) · [查看图录的 Luau 源码](https://github.com/LingHeChen/louvre-prisme/tree/main/examples/prisme/src/web)
 
 {listing(pages)}
 ## 从一个示例开始
@@ -138,7 +140,7 @@ def make_pages():
 def llms(pages):
     text = f"""# Louvre UI
 
-> 使用 Luau、Rust 和 GPUI 构建桌面应用。写第一个程序请先读[最小上手文档]({START})。需要特定控件或模块时再读取下方 Markdown。可[下载离线 Skill]({SKILL})。
+> 用 Luau 构建桌面和 Web 应用。写第一个程序请先读[最小上手文档]({START})。需要特定控件或模块时再读取下方 Markdown。可[下载离线 Skill]({SKILL})。
 
 {RULES}
 
