@@ -12,7 +12,7 @@ use crate::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
-use serde_json::json;
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -46,6 +46,48 @@ const BROWSER: &[&str] = &["web", "window", "clipboard", "screen", "app"];
 const SHARED: &[&str] = &["env", "log", "collection", "i18n"];
 
 type Files = BTreeMap<String, Vec<u8>>;
+
+// Serialize these structs directly. The desktop dependency graph can enable
+// serde_json/preserve_order, while the headless CLI sorts Value object keys.
+// Declaration order and sorted maps keep both builds on the same cache keys.
+#[derive(Serialize)]
+struct Program<'a> {
+    core: Vec<(&'static str, &'static str)>,
+    host: &'static str,
+    sdk: BTreeMap<&'static str, &'static str>,
+    files: BTreeMap<&'a str, &'a str>,
+    entry: &'a str,
+    imports: &'a louvre_ui::Imports,
+    app: Metadata<'a>,
+    env: &'a BTreeMap<String, String>,
+    licenses: &'a str,
+    dev: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Metadata<'a> {
+    name: &'a str,
+    identifier: &'a str,
+    version: &'a str,
+    louvre_version: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Worker {
+    Gzip([String; 2]),
+    Path(String),
+}
+
+#[derive(Serialize)]
+struct PageConfig<'a> {
+    worker: Worker,
+    images: BTreeMap<&'a str, String>,
+    downloads: BTreeMap<&'a str, String>,
+    clipboard: bool,
+    revision: Option<u64>,
+}
 
 struct Application {
     base: PathBuf,
@@ -249,29 +291,36 @@ impl Application {
     fn worker(&self) -> Result<String> {
         // Load separate text chunks in the VM. Never interpolate an application
         // into the framework's privileged closure or ship native bytecode.
-        let libs: BTreeMap<_, _> = stdlib::library_sources()
-            .iter()
-            .copied()
-            .filter(|(key, _)| SHARED.contains(key))
-            .collect();
-        let runtime = louvre_ui::runtime_sources().collect::<Vec<_>>();
         let settings = &self.settings;
-        let files: BTreeMap<_, _> = self
-            .bundle
-            .files()
-            .iter()
-            .map(|(k, v)| (k, v.trim_start_matches('\u{feff}')))
-            .collect();
-        let data = json!({
-            "core":runtime, "host":HOST, "sdk":libs,
-            "files":files, "entry":self.bundle.entry(), "imports":self.bundle.imports(),
-            "app":{"name":settings.name,"identifier":settings.identifier,"version":settings.version,
-                   "louvreVersion":env!("CARGO_PKG_VERSION")},
-            "env":settings.values, "licenses":self.licenses, "dev":!settings.packaged
-        });
+        let data = serde_json::to_string(&Program {
+            core: louvre_ui::runtime_sources().collect(),
+            host: HOST,
+            sdk: stdlib::library_sources()
+                .iter()
+                .copied()
+                .filter(|(key, _)| SHARED.contains(key))
+                .collect(),
+            files: self
+                .bundle
+                .files()
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.trim_start_matches('\u{feff}')))
+                .collect(),
+            entry: self.bundle.entry(),
+            imports: self.bundle.imports(),
+            app: Metadata {
+                name: &settings.name,
+                identifier: &settings.identifier,
+                version: &settings.version,
+                louvre_version: env!("CARGO_PKG_VERSION"),
+            },
+            env: &settings.values,
+            licenses: &self.licenses,
+            dev: !settings.packaged,
+        })?;
         Ok(format!(
             "\nconst program = JSON.parse({});\n{WORKER}",
-            serde_json::to_string(&data.to_string())?
+            serde_json::to_string(&data)?
         ))
     }
 
@@ -285,7 +334,7 @@ impl Application {
             // byte strings inside JSON otherwise more than triples their size.
             let mut stream = GzEncoder::new(Vec::new(), Compression::fast());
             stream.write_all(worker.as_bytes())?;
-            json!({"gzip":[B64.encode(ENGINE), B64.encode(stream.finish()?)]})
+            Worker::Gzip([B64.encode(ENGINE), B64.encode(stream.finish()?)])
         } else {
             let mut engine = String::new();
             GzDecoder::new(ENGINE).read_to_string(&mut engine)?;
@@ -295,7 +344,7 @@ impl Application {
             files.insert(vm, engine.into_bytes());
             files.insert(name.clone(), worker.into_bytes());
             files.insert(".nojekyll".into(), vec![]);
-            json!({"path":name})
+            Worker::Path(name)
         };
         for (path, data) in &self.assets {
             let href = if single {
@@ -306,7 +355,7 @@ impl Application {
                 files.insert(name.clone(), data.clone());
                 name
             };
-            images.insert(path, href);
+            images.insert(path.as_str(), href);
         }
         for (path, data) in &self.downloads {
             let href = if single {
@@ -315,16 +364,21 @@ impl Application {
                 files.insert(path.clone(), data.clone());
                 path.clone()
             };
-            links.insert(path, href);
+            links.insert(path.as_str(), href);
         }
         let web = &self.config;
         let icon = web
             .icon
             .as_ref()
-            .map(|path| format!(r#"<link rel="icon" href="{}">"#, images[path]))
+            .map(|path| format!(r#"<link rel="icon" href="{}">"#, images[path.as_str()]))
             .unwrap_or_default();
-        let app = json!({"worker":target, "images":images, "downloads":links,
-            "clipboard":self.settings.permissions.clipboard,"revision":revision});
+        let app = PageConfig {
+            worker: target,
+            images,
+            downloads: links,
+            clipboard: self.settings.permissions.clipboard,
+            revision,
+        };
         let live = if revision.is_some() {
             "connect-src 'self'; "
         } else {
@@ -332,7 +386,7 @@ impl Application {
         };
         // The page script has a fixed hash and never includes application
         // strings. Even a literal </script> remains data in the JSON block.
-        let settings = app.to_string().replace('<', "\\u003c");
+        let settings = serde_json::to_string(&app)?.replace('<', "\\u003c");
         let title = html(web.title.as_ref().unwrap_or(&self.settings.name));
         let desc = html(web.description.as_deref().unwrap_or_default());
         let lang = html(web.lang.as_deref().unwrap_or("en"));

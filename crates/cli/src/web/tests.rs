@@ -119,6 +119,43 @@ assets = ["header.png"]
 }
 
 #[test]
+fn headless_and_desktop_keep_the_same_web_cache_keys() -> Result<()> {
+    // Exercise both dependency graphs in CI. Comparing Value objects here
+    // would miss differences in field order, which change filenames and gzip.
+    let dir = tempdir()?;
+    let entry = dir.path().join("hello.luau");
+    fs::write(&entry, "return require('ui').Text{'hello'}")?;
+    let app = Application::read(&entry, &Options::default(), false, false)?;
+    let worker = app.worker()?;
+    let encoded = worker
+        .strip_prefix("\nconst program = JSON.parse(")
+        .unwrap()
+        .strip_suffix(&format!(");\n{WORKER}"))
+        .unwrap();
+    let program: String = serde_json::from_str(encoded)?;
+    assert!(program.starts_with(r#"{"core":["#));
+    assert!(program.contains(r#""app":{"name":"hello","identifier":"","version":"#));
+    let files = app.render(false, None)?;
+    let html = std::str::from_utf8(&files["index.html"])?;
+    let config = html
+        .split_once(r#"<script id="louvre-config" type="application/json">"#)
+        .unwrap()
+        .1
+        .split_once("</script>")
+        .unwrap()
+        .0;
+    let path = files.keys().find(|name| name.starts_with("app-")).unwrap();
+    assert_eq!(
+        config,
+        format!(
+            r#"{{"worker":{{"path":"{path}"}},"images":{{}},"downloads":{{"licenses.txt":"licenses.txt"}},"clipboard":false,"revision":null}}"#
+        )
+    );
+    assert!(files[path].ends_with(worker.as_bytes()));
+    Ok(())
+}
+
+#[test]
 fn notices_follow_versioned_packages_reachable_from_the_browser_entry() -> Result<()> {
     let temp = tempdir()?;
     let dir = temp.path();
